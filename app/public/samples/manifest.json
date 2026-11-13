@@ -1,0 +1,41 @@
+{
+  "violin": {
+    "G3": "violin/G3.m4a",
+    "A3": "violin/A3.m4a",
+    "C4": "violin/C4.m4a",
+    "E4": "violin/E4.m4a",
+    "G4": "violin/G4.m4a",
+    "A4": "violin/A4.m4a",
+    "C5": "violin/C5.m4a",
+    "E5": "violin/E5.m4a",
+    "G5": "violin/G5.m4a",
+    "A5": "violin/A5.m4a",
+    "C6": "violin/C6.m4a",
+    "E6": "violin/E6.m4a"
+  },
+  "cello": {
+    "C2": "cello/C2.m4a",
+    "E2": "cello/E2.m4a",
+    "G2": "cello/G2.m4a",
+    "B2": "cello/B2.m4a",
+    "D3": "cello/D3.m4a",
+    "F3": "cello/F3.m4a",
+    "A3": "cello/A3.m4a",
+    "C4": "cello/C4.m4a",
+    "E4": "cello/E4.m4a",
+    "G4": "cello/G4.m4a",
+    "B4": "cello/B4.m4a"
+  },
+  "trumpet": {
+    "F3": "trumpet/F3.m4a",
+    "A3": "trumpet/A3.m4a",
+    "C4": "trumpet/C4.m4a",
+    "D#4": "trumpet/Ds4.m4a",
+    "G4": "trumpet/G4.m4a",
+    "A#4": "trumpet/As4.m4a",
+    "D5": "trumpet/D5.m4a",
+    "F5": "trumpet/F5.m4a",
+    "A5": "trumpet/A5.m4a",
+    "C6": "trumpet/C6.m4a"
+  }
+}

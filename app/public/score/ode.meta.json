@@ -1,0 +1,36 @@
+{
+  "title": "歡樂頌（貝多芬第九號交響曲主題）",
+  "key": "D",
+  "bpm": 108,
+  "beatsPerBar": 4,
+  "bars": 16,
+  "chords": [
+    "D",
+    "A",
+    "D",
+    "A",
+    "D",
+    "A",
+    "D",
+    "D",
+    "A",
+    "D",
+    "A",
+    "A",
+    "D",
+    "A",
+    "D",
+    "D"
+  ],
+  "tutorialChord": {
+    "violin": [
+      "F#5"
+    ],
+    "trumpet": [
+      "A4"
+    ],
+    "cello": [
+      "D3"
+    ]
+  }
+}

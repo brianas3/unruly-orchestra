@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.DS_Store
+.Rhistory
+# 真實受試者資料（含個資風險）不進版控；模擬資料在 research/data/simulated/
+research/data/exhibit/*
+research/data/pilot/*
+!research/data/exhibit/.gitkeep
+!research/data/pilot/.gitkeep

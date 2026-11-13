@@ -1,0 +1,2 @@
+這個資料夾的所有 CSV 都是 research/analysis/00_simulate_data.R 產生的假資料。
+條件差異是腳本裡自己設定的假設值，不是研究結果，不可引用。

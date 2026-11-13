@@ -1,0 +1,96 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>離線算繪檢查</title>
+<body>
+<pre id="out">rendering…</pre>
+<script type="module">
+// 開發用工具：不經過即時音訊時鐘，用 OfflineAudioContext 把一段演奏算繪出來，
+// 檢查取樣能解碼、排程真的出聲、搶拍／拖拍在聲音上成立、混音不爆音。
+import * as Tone from 'tone';
+import { Midi } from '@tonejs/midi';
+import { Scheduler } from '../src/audio/scheduler.js';
+import { mulberry32 } from '../src/core/rng.js';
+
+const SECONDS = 24;
+const [meta, midiBuf, phrases, manifest] = await Promise.all([
+  fetch('/score/ode.meta.json').then((r) => r.json()),
+  fetch('/score/ode.mid').then((r) => r.arrayBuffer()),
+  fetch('/score/phrases.json').then((r) => r.json()),
+  fetch('/samples/manifest.json').then((r) => r.json()),
+]);
+const midi = new Midi(midiBuf);
+const score = {};
+for (const tr of midi.tracks) score[tr.name] = tr.notes.map((n) => ({ b: n.ticks / midi.header.ppq, d: n.durationTicks / midi.header.ppq, m: n.midi, v: n.velocity }));
+
+// 先把取樣解碼成 AudioBuffer
+const buffers = {};
+for (const [id, map] of Object.entries(manifest)) {
+  buffers[id] = {};
+  for (const [note, url] of Object.entries(map)) buffers[id][note] = await new Tone.ToneAudioBuffer().load('/samples/' + url);
+}
+
+// 模擬：0–6 秒全團正常；6–12 秒小提琴搶拍 20%；12–18 秒大提琴拖拍 20% 且變小聲；18–24 秒小號即興
+const players = ['violin', 'trumpet', 'cello'].map((id) => ({ id, rebelling: false, tempoDev: 0, o: 0, improvising: false, gain: 1 }));
+const sched = new Scheduler({ score, meta, phrases, rng: mulberry32(99) });
+sched.restart(0);
+const notes = [];
+for (let i = 0; i <= SECONDS * 60; i++) {
+  const t = i / 60;
+  const [vn, tp, vc] = players;
+  vn.rebelling = t >= 6 && t < 12; vn.tempoDev = vn.rebelling ? 0.2 : 0;
+  vc.rebelling = t >= 12 && t < 18; vc.tempoDev = vc.rebelling ? -0.2 : 0; vc.gain = vc.rebelling ? 0.4 : 1;
+  tp.rebelling = tp.improvising = t >= 18;
+  for (const n of sched.update(t, 108, players)) notes.push({ ...n, gain: players.find((p) => p.id === n.id).gain });
+}
+
+const mix = { violin: 0.5, trumpet: 0.45, cello: 0.55 }; // 離線算繪實測：三聲部疊加峰值需留餘裕，否則爆音
+async function render(only) {
+  return Tone.Offline(() => {
+    const limiter = new Tone.Limiter(-2).toDestination();
+    for (const id of Object.keys(buffers)) {
+      if (only && only !== id) continue;
+      const g = new Tone.Gain(mix[id]).connect(limiter);
+      const s = new Tone.Sampler({ urls: buffers[id], attack: 0.01, release: id === 'cello' ? 0.5 : 0.3 }).connect(g);
+      for (const n of notes.filter((x) => x.id === id)) s.triggerAttackRelease(Tone.Frequency(n.midi, 'midi').toNote(), n.dur, n.when, n.vel * n.gain);
+    }
+  }, SECONDS + 1, 1, 44100);
+}
+
+const stats = (buf) => {
+  const d = buf.getChannelData(0);
+  const sr = buf.sampleRate;
+  let peak = 0;
+  const rms = [];
+  for (let s = 0; s < SECONDS; s += 6) {
+    let acc = 0;
+    for (let i = s * sr; i < (s + 6) * sr; i++) { acc += d[i] * d[i]; peak = Math.max(peak, Math.abs(d[i])); }
+    rms.push(+(10 * Math.log10(acc / (6 * sr) + 1e-12)).toFixed(1));
+  }
+  let clipped = 0;
+  for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) >= 0.999) clipped++;
+  return { peak: +peak.toFixed(3), rmsDbPer6s: rms, clipped };
+};
+
+const out = { notes: {}, stems: {} };
+for (const id of Object.keys(buffers)) out.notes[id] = notes.filter((n) => n.id === id).length;
+for (const id of Object.keys(buffers)) out.stems[id] = stats(await render(id));
+const full = await render(null);
+out.mix = stats(full);
+// 各段內每個聲部的音符數（搶拍 → 小提琴音變多；拖拍 → 大提琴音變少；即興 → 小號音變多）
+out.notesPer6s = {};
+for (const id of Object.keys(buffers)) out.notesPer6s[id] = [0, 6, 12, 18].map((s) => notes.filter((n) => n.id === id && n.when >= s && n.when < s + 6).length);
+
+// 編成 16-bit WAV 給人試聽
+const d = full.getChannelData(0);
+const wav = new DataView(new ArrayBuffer(44 + d.length * 2));
+const w = (o, s) => [...s].forEach((c, i) => wav.setUint8(o + i, c.charCodeAt(0)));
+w(0, 'RIFF'); wav.setUint32(4, 36 + d.length * 2, true); w(8, 'WAVEfmt '); wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
+wav.setUint32(24, 44100, true); wav.setUint32(28, 88200, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); w(36, 'data'); wav.setUint32(40, d.length * 2, true);
+for (let i = 0; i < d.length; i++) wav.setInt16(44 + i * 2, Math.max(-1, Math.min(1, d[i])) * 32767, true);
+let bin = ''; const u8 = new Uint8Array(wav.buffer);
+for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+window.__wav = btoa(bin);
+window.__result = out;
+document.getElementById('out').textContent = JSON.stringify(out, null, 1);
+</script>
+</body>

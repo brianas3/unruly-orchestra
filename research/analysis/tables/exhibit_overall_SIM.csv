@@ -1,0 +1,2 @@
+﻿"n_sessions_total","n_complete","n_assist_used","n_mouse_mode","n_clean_for_analysis","control_rate_mean","control_rate_sd","control_rate_median","pct_perfect_control","pct_zero_control","mean_rt_s_median","mean_rt_s_q25","mean_rt_s_q75","mis_select_rate_mean","mean_confidence_mean","mean_fps_mean","n_survey_responses","data_source"
+80,77,12,6,59,0.706215254237288,0.328038604127287,0.6667,0.474576271186441,0.0677966101694915,2.681,1.995,3.1625,0.0788135593220339,0.867186440677966,28.0101694915254,59,"SIMULATED（假資料，不可引用）"

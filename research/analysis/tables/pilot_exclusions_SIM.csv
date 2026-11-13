@@ -1,0 +1,15 @@
+﻿"participant_id","n_sessions","has_A","has_B","session_excl","sequence","pid_excl_reason","included"
+"P01",2,TRUE,TRUE,"","AB",,TRUE
+"P02",2,TRUE,TRUE,"","BA",,TRUE
+"P03",2,TRUE,TRUE,"","AB",,TRUE
+"P04",2,TRUE,TRUE,"","BA",,TRUE
+"P05",2,TRUE,TRUE,"","AB",,TRUE
+"P06",2,TRUE,TRUE,"","BA",,TRUE
+"P07",2,TRUE,TRUE,"","AB",,TRUE
+"P08",2,TRUE,TRUE,"","BA",,TRUE
+"P09",2,TRUE,TRUE,"B:assist_used=1","AB","B:assist_used=1",FALSE
+"P10",2,TRUE,TRUE,"","BA",,TRUE
+"P11",2,TRUE,TRUE,"","AB",,TRUE
+"P12",2,TRUE,TRUE,"","BA",,TRUE
+"P13",2,TRUE,TRUE,"","AB",,TRUE
+"P14",2,TRUE,TRUE,"","BA",,TRUE

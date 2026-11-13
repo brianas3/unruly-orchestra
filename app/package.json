@@ -1,0 +1,22 @@
+{
+  "name": "unruly-orchestra",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "test": "vitest run",
+    "assets": "node scripts/build-midi.mjs && node scripts/gen-phrases.mjs && node scripts/copy-wasm.mjs"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.2.3",
+    "@tonejs/midi": "2.0.28",
+    "tone": "15.1.22"
+  },
+  "devDependencies": {
+    "vite": "8.3.8",
+    "vitest": "5.1.0"
+  }
+}

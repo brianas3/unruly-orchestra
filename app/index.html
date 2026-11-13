@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>管不住的樂團｜Unruly Orchestra</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E🎻%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+
+    <div id="hud">
+      <div id="banner" class="hidden"></div>
+      <div id="prompt"></div>
+      <div id="sub"></div>
+      <div id="dots" class="hidden"></div>
+    </div>
+
+    <section id="boot" class="panel">
+      <h1>管不住的樂團</h1>
+      <p class="en">Unruly Orchestra</p>
+      <p class="lead">不是樂團跟著你，而是你得用雙手管住一群有脾氣的 AI 樂手。</p>
+      <button id="startBtn">開始（需要鏡頭與聲音）</button>
+      <button id="mouseBtn" class="ghost">沒有鏡頭？用滑鼠試玩</button>
+      <p id="bootMsg" class="small"></p>
+      <p class="small">📷 鏡頭畫面只在這台電腦上即時處理，不錄影、不存檔、不上傳。</p>
+    </section>
+
+    <section id="result" class="panel hidden">
+      <div class="cols">
+        <div>
+          <p class="label">管控率</p>
+          <p id="rate">0%</p>
+          <h2 id="title"></h2>
+          <p id="titleEn" class="en"></p>
+          <p id="titleDesc" class="lead"></p>
+          <ul id="comments"></ul>
+          <p id="best" class="small"></p>
+          <p id="rank" class="small"></p>
+          <p id="code" class="small"></p>
+        </div>
+        <div id="resultBoard">
+          <p class="label">分數</p>
+          <p id="finalScore">0</p>
+          <p id="nick"></p>
+          <p class="label">今日排行榜</p>
+          <ol id="resultList" class="board"></ol>
+          <p class="small">代號由系統隨機產生，只留在這台電腦、隔天清空。</p>
+        </div>
+      </div>
+    </section>
+
+    <div id="cam" class="hidden">
+      <video id="video" playsinline muted></video>
+      <canvas id="camCanvas" width="640" height="360"></canvas>
+      <span>你的手在這裡 · 鏡頭畫面不存檔</span>
+    </div>
+
+    <aside id="side" class="hidden">
+      <div id="live" class="hidden">
+        <div id="scoreBox">
+          <p class="label">分數</p>
+          <p id="score">0</p>
+          <p id="combo"></p>
+        </div>
+        <p class="label" id="meterLbl">穩定度</p>
+        <div id="meter"><div id="meterFill"></div><i></i></div>
+        <p class="small" id="meterMsg"></p>
+      </div>
+      <div id="board" class="hidden">
+        <p class="label">今日排行榜</p>
+        <ol id="boardList" class="board"></ol>
+        <p id="boardEmpty" class="small">還沒有人上榜——你來當第一位！</p>
+      </div>
+    </aside>
+
+    <aside id="debug" class="hidden">
+      <pre id="dbgText"></pre>
+      <div class="row">
+        <button data-act="reset">強制重置 (R)</button>
+        <button data-act="mouse">滑鼠救場 (M)</button>
+        <button data-act="assist">輔助模式</button>
+      </div>
+      <div class="row">
+        <button data-act="cond">條件 A/B</button>
+        <button data-act="diff">難度</button>
+        <button data-act="trumpet">小號</button>
+      </div>
+      <div class="row">
+        <button data-act="tut">教學 完整/精簡</button>
+        <button data-act="fb">回饋 豐富/基本</button>
+        <button data-act="clearBoard">清除排行榜</button>
+      </div>
+      <div class="row">
+        <label>受試者 <input id="pidInput" size="6" placeholder="P01" /></label>
+        <label>場次 <input id="orderInput" size="1" value="1" /></label>
+      </div>
+      <div class="row">
+        <button data-act="export">匯出 CSV</button>
+        <button data-act="clear">清除資料</button>
+      </div>
+    </aside>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

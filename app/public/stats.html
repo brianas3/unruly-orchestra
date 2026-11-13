@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>全場管控率｜管不住的樂團</title>
+<style>
+  :root { --bg:#0d1020; --gold:#f2c14e; --ink:#f4f1e8; --dim:#9aa0b8; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:var(--ink);
+    font-family:'PingFang TC','Noto Sans TC','Microsoft JhengHei','Heiti TC',system-ui,sans-serif;
+    display:flex; flex-direction:column; align-items:center; padding:4vh 16px; }
+  h1 { margin:0; color:var(--gold); font-size:clamp(28px,5vw,64px); }
+  .sub { color:var(--dim); margin:.4em 0 1.2em; font-size:clamp(14px,2vw,22px); text-align:center; }
+  .kpis { display:flex; gap:clamp(16px,5vw,64px); flex-wrap:wrap; justify-content:center; margin-bottom:3vh; }
+  .kpi { text-align:center; }
+  .kpi b { display:block; font-size:clamp(40px,8vw,96px); line-height:1; font-variant-numeric:tabular-nums; }
+  .kpi span { color:var(--dim); font-size:clamp(13px,1.6vw,20px); }
+  .chart { display:grid; grid-template-columns:repeat(4,1fr); gap:clamp(10px,3vw,40px); align-items:end;
+    width:min(92vw,900px); height:38vh; border-bottom:2px solid #444a66; }
+  .col { display:flex; flex-direction:column; justify-content:flex-end; align-items:center; height:100%; }
+  .bar { width:100%; background:var(--gold); border-radius:10px 10px 0 0; min-height:2px; transition:height .6s; }
+  .n { font-size:clamp(16px,2.4vw,30px); font-weight:700; margin-bottom:6px; font-variant-numeric:tabular-nums; }
+  .labels { display:grid; grid-template-columns:repeat(4,1fr); gap:clamp(10px,3vw,40px); width:min(92vw,900px);
+    text-align:center; margin-top:10px; font-size:clamp(14px,2vw,24px); }
+  .labels small { display:block; color:var(--dim); font-size:.7em; }
+  .titles { margin-top:4vh; display:flex; flex-wrap:wrap; gap:10px; justify-content:center; }
+  .chip { padding:6px 16px; border:1px solid #444a66; border-radius:999px; font-size:clamp(13px,1.6vw,20px); }
+  .chip b { color:var(--gold); margin-left:.5em; }
+  .empty { color:var(--dim); margin-top:10vh; font-size:clamp(18px,3vw,32px); }
+  footer { margin-top:auto; padding-top:3vh; color:var(--dim); font-size:12px; text-align:center; }
+</style>
+</head>
+<body>
+<h1>全場管控率</h1>
+<p class="sub">每位指揮在 5 秒內把叛亂樂手管回來的比例 · 即時更新</p>
+<div class="kpis">
+  <div class="kpi"><b id="n">0</b><span>位指揮</span></div>
+  <div class="kpi"><b id="mean">–</b><span>平均管控率</span></div>
+  <div class="kpi"><b id="full">–</b><span>全數管回</span></div>
+</div>
+<div id="body">
+  <div class="chart" id="chart" role="img" aria-label="管控率分布長條圖"></div>
+  <div class="labels">
+    <div>0%<small>全被牽著走</small></div><div>33%<small>管回 1 位</small></div><div>67%<small>管回 2 位</small></div><div>100%<small>全部管回</small></div>
+  </div>
+  <div class="titles" id="titles"></div>
+</div>
+<p class="empty" id="empty" hidden>還沒有人指揮過——你來當第一位！</p>
+<footer>資料來自這台電腦的遊戲紀錄（與遊戲同一個瀏覽器）；只含匿名場次統計，沒有影像。輔助模式與未完成的場次不列入。</footer>
+<script>
+// 與遊戲同源，直接讀 localStorage 的場次摘要；每 5 秒與 storage 事件更新。
+function load() {
+  try { return JSON.parse(localStorage.getItem('uo_summary_v1') || '[]'); } catch (e) { return []; }
+}
+function render() {
+  var rows = load().filter(function (r) { return String(r.assist_used) !== '1' && r.control_rate !== ''; });
+  var n = rows.length;
+  document.getElementById('n').textContent = n;
+  document.getElementById('empty').hidden = n > 0;
+  document.getElementById('body').hidden = n === 0;
+  if (!n) { document.getElementById('mean').textContent = '–'; document.getElementById('full').textContent = '–'; return; }
+  var bins = [0, 0, 0, 0], sum = 0, titles = {};
+  rows.forEach(function (r) {
+    var c = Number(r.control_rate) || 0;
+    sum += c;
+    bins[Math.min(3, Math.round(c * 3))]++;
+    if (r.title) titles[r.title] = (titles[r.title] || 0) + 1;
+  });
+  document.getElementById('mean').textContent = Math.round(sum / n * 100) + '%';
+  document.getElementById('full').textContent = Math.round(bins[3] / n * 100) + '%';
+  var max = Math.max.apply(null, bins);
+  var chart = document.getElementById('chart');
+  chart.textContent = '';
+  bins.forEach(function (b) {
+    var col = document.createElement('div'); col.className = 'col';
+    var num = document.createElement('div'); num.className = 'n'; num.textContent = b;
+    var bar = document.createElement('div'); bar.className = 'bar'; bar.style.height = (max ? b / max * 85 : 0) + '%';
+    col.appendChild(num); col.appendChild(bar); chart.appendChild(col);
+  });
+  var box = document.getElementById('titles');
+  box.textContent = '';
+  Object.keys(titles).sort(function (a, b) { return titles[b] - titles[a]; }).forEach(function (t) {
+    var chip = document.createElement('span'); chip.className = 'chip'; chip.textContent = t;
+    var b = document.createElement('b'); b.textContent = titles[t];
+    chip.appendChild(b); box.appendChild(chip);
+  });
+}
+render();
+setInterval(render, 5000);
+addEventListener('storage', render);
+</script>
+</body>
+</html>
