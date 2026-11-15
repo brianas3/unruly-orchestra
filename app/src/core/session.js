@@ -1,6 +1,7 @@
 import { CFG, PLAYERS, TITLES, LINES, BUILD } from '../config.js';
 import { mulberry32, clamp } from './rng.js';
 import { Musician } from './musician.js';
+import { songById, DEFAULT_SONG } from './songs.js';
 
 // 固定叛亂腳本：順序與時間點不隨機；seed 只決定偏離幅度與回復速率。
 export function buildScript({ seed, trumpet = true, cfg = CFG }) {
@@ -19,9 +20,14 @@ export function buildScript({ seed, trumpet = true, cfg = CFG }) {
 
 // 一場 60 秒的遊戲。純邏輯：不碰 DOM、不碰音訊，方便用模擬指揮做單元測試。
 export class Session {
-  constructor({ seed = 42, condition = 'A', difficulty = 2, trumpet = true, pid = '', order = 1, inputMode = 'camera', tutorial = 'short', feedback = 'rich', social = false, cfg = CFG } = {}) {
+  constructor({ seed = 42, condition = 'A', difficulty = 2, trumpet = true, pid = '', order = 1, inputMode = 'camera', tutorial = 'short', feedback = 'rich', social = false, song = DEFAULT_SONG, tutorialOnly = false, cfg = CFG } = {}) {
+    // 曲目只決定目標速度（與音訊引擎播哪份樂譜）；叛亂腳本的時間點、計分都不看曲目。
+    // 預設曲的速度就是 CFG.scoreBpm，所以 cfg 原封不動；其他曲子用一份覆寫 scoreBpm 的副本。
+    const sg = songById(song);
+    this.song = sg.id;
+    cfg = cfg.scoreBpm === sg.bpm ? cfg : { ...cfg, scoreBpm: sg.bpm };
     this.cfg = cfg;
-    this.opts = { seed, condition, difficulty, trumpet, pid, order, inputMode, tutorial, feedback, social };
+    this.opts = { seed, condition, difficulty, trumpet, pid, order, inputMode, tutorial, feedback, social, song: sg.id, tutorialOnly };
     const d = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     this.id = `S${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}-${Math.floor(Math.random() * 46656).toString(36).padStart(3, '0')}`;
@@ -88,6 +94,12 @@ export class Session {
   get playTime() {
     return this.playT0 === null ? -1 : this.t - this.playT0;
   }
+  // 正式演奏的進度 0..1（暖身＋各起叛亂＋終曲）；教學期間為 0
+  get progress() {
+    if (this.playT0 === null) return 0;
+    const { warmup, eventLen, finaleLen } = this.cfg;
+    return this.phase === 'result' ? 1 : clamp(this.playTime / (warmup + this.script.length * eventLen + finaleLen), 0, 1);
+  }
 
   log(event, player = '', value = '', extra = '') {
     this.events.push({ t_ms: Math.round(this.t * 1000), event, player, value, extra });
@@ -105,6 +117,7 @@ export class Session {
    * @param inp {present, beat, bpm, amp, steady, beating, zone, raised, fist, confidence, fps}
    */
   update(t, inp) {
+    if (this.phase === 'done') return; // 只玩教學的場次已結束
     const dt = clamp(t - this.t, 0, 0.1);
     this.t = t;
     const { cfg } = this;
@@ -265,7 +278,20 @@ export class Session {
     this.setPhase('tutorial3');
   }
 
+  // 只玩教學（大廳的「新手教學」）：教學做完就結束，不進正式演奏。
+  // 不產生 result／summary，所以不會被存進研究資料或排行榜。
+  _exitTutorial() {
+    const outcome = this.practice ? this.practice.outcome : 'done';
+    this.bubble = null;
+    this.tutorialS = this.t;
+    this.log('tutorial_only_end', '', '', outcome);
+    this.emit('tutorial_exit', { outcome });
+    this.playing = false;
+    this.setPhase('done');
+  }
+
   _startPlay() {
+    if (this.opts.tutorialOnly) return this._exitTutorial();
     // 練習後換一組全新的樂手（同 seed）：r、c、OU 雜訊都與沒練習時一致
     if (this.practice) {
       this.players = PLAYERS.map((p, i) => new Musician(p, mulberry32(this.opts.seed * 7919 + i + 1), this.cfg));
@@ -424,6 +450,7 @@ export class Session {
       feedback_level: this.opts.feedback,
       score_shown: this.opts.social ? 1 : 0,
       build_version: BUILD,
+      song: this.song, // v1.2：一律排在最後一欄
     };
     this.log('session_end', '', f(controlRate));
     this.playing = false;

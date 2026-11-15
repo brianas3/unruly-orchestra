@@ -7,6 +7,8 @@ import { AudioEngine } from './audio/engine.js';
 import { HandTracker } from './vision/hands.js';
 import { Renderer } from './ui/renderer.js';
 import { Leaderboard } from './core/leaderboard.js';
+import { DEFAULT_SONG, songById } from './core/songs.js';
+import { createLobby, toast, confirmDialog, withCurtain, createDwell } from './ui/lobby.js';
 
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
@@ -19,15 +21,16 @@ const opts = {
   trumpet: qs.get('trumpet') !== '0',
   pid: qs.get('pid') || '',
   order: Number(qs.get('order')) || 1,
+  song: songById(qs.get('song') || DEFAULT_SONG).id,
+  click: true,
+  reduceFlash: false,
 };
-// 先導測試（?mode=pilot 或有帶 pid）：不顯示分數、排行榜、百分比排名，教學用大綱原訂的 2 步驟，
-// 避免社會比較與場間殘留影響 A／B 比較。展場預設：完整教學＋分數＋排行榜。
-// 工作人員也可能只在除錯面板填受試者編號，所以每次都重新判斷，不只看網址。
+// 先導測試（?mode=pilot 或有帶 pid）：不顯示分數、排行榜、百分比排名，教學用大綱原訂的 2 步驟。
 const isPilot = () => qs.get('mode') === 'pilot' || !!$('pidInput').value.trim();
-let tutExplicit = ['full', 'short'].includes(qs.get('tut')); // 網址或除錯面板指定過就不再自動切換
+let tutExplicit = ['full', 'short'].includes(qs.get('tut'));
 opts.tutorial = tutExplicit ? qs.get('tut') : 'full';
 opts.feedback = ['rich', 'basic'].includes(qs.get('fb')) ? qs.get('fb') : 'rich';
-let social = true; // 分數與排行榜（先導模式關閉）；toIdle／startSession 時更新
+let social = true;
 const board = new Leaderboard();
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 $('pidInput').value = opts.pid;
@@ -38,11 +41,14 @@ const tracker = new HandTracker($('video'));
 const renderer = new Renderer($('stage'), $('camCanvas'));
 const beatDet = new BeatDetector();
 const zoneSel = new ZoneSelector();
+const dwell = createDwell($('handCursor'));
 
 const app = {
-  mode: 'boot', // boot | idle | session | result
+  mode: 'boot', // boot | lobby | idle | session | paused | result
   session: null,
   sessionT0: 0,
+  pauseAccum: 0,
+  pauseStarted: 0,
   mouse: false,
   mousePos: { x: 0.5, y: 0.6, inside: false },
   hand: { present: false },
@@ -62,40 +68,76 @@ const app = {
   meter: 0,
   shownScore: -1,
   boardSig: '',
+  tutorialOnly: false,
 };
-window.__app = app; // 除錯用
+window.__app = app;
+
+const lobby = createLobby({
+  audio,
+  board,
+  opts,
+  getMouse: () => app.mouse,
+  setMouse: (on) => setMouse(on),
+  isPilot,
+  onStart: () => goIdle(),
+  onTutorial: () => startSession({ tutorialOnly: true }),
+  onSongChange: async (id) => {
+    if (audio.ready) await audio.loadSong(id);
+  },
+  toast,
+  confirm: confirmDialog,
+});
+lobby.bind();
+lobby.setSong(opts.song);
+
+function setBodyMode(mode) {
+  app.mode = mode;
+  document.body.dataset.mode = mode;
+  document.body.dataset.input = app.mouse ? 'mouse' : 'camera';
+}
 
 // ---- 啟動 ----
 async function boot(useMouse) {
   $('startBtn').disabled = $('mouseBtn').disabled = true;
+  $('boot').classList.add('is-loading');
+  $('bootBar').classList.add('indeterminate');
   $('bootMsg').textContent = '載入樂器取樣與手勢模型中…';
+  $('bootErr').textContent = '';
   try {
     await audio.init();
+    lobby.applyVolumes();
+    await audio.loadSong(lobby.song);
   } catch (e) {
     console.error(e);
-    $('bootMsg').textContent = '音訊啟動失敗：' + e.message;
+    $('bootErr').textContent = '音訊啟動失敗：' + e.message;
+    $('bootMsg').textContent = '';
     $('startBtn').disabled = $('mouseBtn').disabled = false;
+    $('boot').classList.remove('is-loading');
     return;
   }
   if (!useMouse) {
     try {
       await tracker.init();
       app.cameraOk = true;
-      $('cam').classList.remove('hidden');
     } catch (e) {
       console.warn('鏡頭／模型啟動失敗，改用滑鼠模式', e);
       useMouse = true;
+      toast('鏡頭無法使用，已改為滑鼠模式', 'warn');
     }
   }
   setMouse(useMouse);
-  $('boot').classList.add('hidden');
-  toIdle();
+  $('boot').classList.remove('is-loading');
+  $('bootBar').classList.remove('indeterminate');
+  $('bootMsg').textContent = '';
+  // Title → main menu
+  lobby.show('menu');
+  setBodyMode('lobby');
+  audio.ui('ok');
 }
 $('startBtn').onclick = () => boot(false);
 $('mouseBtn').onclick = () => boot(true);
 
 function setMouse(on) {
-  // 場中切換輸入方式：記下來，這場標成 mixed（研究分析會排除、排行榜標 🖱）
   if (app.mode === 'session' && app.session && on !== app.mouse) {
     app.session.log('input_switch', '', on ? 'mouse' : 'camera');
     app.session.opts.inputMode = 'mixed';
@@ -103,7 +145,9 @@ function setMouse(on) {
   app.mouse = on;
   beatDet.reset();
   zoneSel.reset();
+  document.body.dataset.input = on ? 'mouse' : 'camera';
   $('cam').classList.toggle('hidden', !app.cameraOk && !on);
+  lobby.refreshMenuMeta?.();
 }
 
 addEventListener('pointermove', (e) => {
@@ -112,14 +156,24 @@ addEventListener('pointermove', (e) => {
 document.addEventListener('pointerleave', () => (app.mousePos.inside = false));
 
 addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT') return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
   const k = e.key.toLowerCase();
   if (k === 'd') $('debug').classList.toggle('hidden');
-  else if (k === 'm' && app.mode !== 'boot') setMouse(!app.mouse);
-  else if (k === 'r' && app.mode !== 'boot') toIdle();
-  else if (e.code === 'Space' && app.mouse) {
+  else if (k === 'm' && app.mode !== 'boot') {
+    setMouse(!app.mouse);
+    toast(app.mouse ? '滑鼠模式' : '鏡頭模式', 'ok');
+  } else if (k === 'r' && (app.mode === 'session' || app.mode === 'paused' || app.mode === 'idle' || app.mode === 'result')) {
+    goLobby();
+  } else if (k === 'f') {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+    else document.exitFullscreen?.();
+  } else if (k === 'escape') {
+    if (app.mode === 'session') pauseGame();
+    else if (app.mode === 'paused') resumeGame();
+    else if ($('confirm').classList.contains('open')) $('confirmCancel').click();
+  } else if (e.code === 'Space' && app.mouse) {
     e.preventDefault();
-    if (!e.repeat) {
+    if (!e.repeat && (app.mode === 'session' || app.mode === 'idle')) {
       beatDet.tap(performance.now() / 1000, 2);
       app.pendingBeat = true;
     }
@@ -129,7 +183,7 @@ addEventListener('keydown', (e) => {
 $('debug').addEventListener('click', (e) => {
   const act = e.target.dataset && e.target.dataset.act;
   if (!act) return;
-  if (act === 'reset') toIdle();
+  if (act === 'reset') goLobby();
   else if (act === 'mouse') setMouse(!app.mouse);
   else if (act === 'assist') app.forceAssist = !app.forceAssist;
   else if (act === 'cond') opts.condition = opts.condition === 'A' ? 'B' : 'A';
@@ -138,56 +192,142 @@ $('debug').addEventListener('click', (e) => {
   else if (act === 'tut') {
     opts.tutorial = opts.tutorial === 'full' ? 'short' : 'full';
     tutExplicit = true;
-  }
-  else if (act === 'fb') opts.feedback = opts.feedback === 'rich' ? 'basic' : 'rich';
+  } else if (act === 'fb') opts.feedback = opts.feedback === 'rich' ? 'basic' : 'rich';
   else if (act === 'clearBoard' && confirm('確定清除今日排行榜？')) {
     board.clear();
     app.boardSig = '';
+    lobby.renderBoard();
   } else if (act === 'export') Store.exportAll();
   else if (act === 'clear' && confirm(`確定清除本機 ${Store.count()} 場資料？請先匯出 CSV。`)) Store.clear();
 });
 
 // ---- 模式切換 ----
-function toIdle() {
-  app.mode = 'idle';
-  app.session = null;
-  app.needClear = true;
-  app.raiseT = 0;
+async function goLobby(screen = 'menu') {
   audio.silence();
+  audio.stopPreview();
+  app.session = null;
+  app.tutorialOnly = false;
+  app.pauseAccum = 0;
+  dwell.reset();
   $('result').classList.add('hidden');
   $('dots').classList.add('hidden');
   $('banner').classList.add('hidden');
-  social = !isPilot();
-  $('cam').classList.toggle('hidden', !app.cameraOk && !app.mouse);
-  $('side').classList.toggle('hidden', !social);
-  $('live').classList.add('hidden');
-  $('board').classList.toggle('hidden', !social);
-  renderBoard($('boardList'), board.top(5), null);
-  $('boardEmpty').classList.toggle('hidden', board.all().length > 0);
-  setText(app.mouse ? '按住滑鼠上下揮動，或按空白鍵打拍' : '站上腳印，舉起右手', app.mouse ? '滑鼠救場模式 · 移到畫面中任一處開始' : '用你的手，管住這群有脾氣的 AI 樂手');
+  $('side').classList.add('hidden');
+  $('cam').classList.add('hidden');
+  await withCurtain(async () => {
+    lobby.show(screen);
+    setBodyMode('lobby');
+  });
 }
 
-function startSession() {
+async function goIdle() {
+  audio.silence();
+  audio.stopPreview();
+  app.session = null;
+  app.tutorialOnly = false;
+  app.needClear = true;
+  app.raiseT = 0;
+  app.pauseAccum = 0;
+  dwell.reset();
+  social = !isPilot();
+  $('result').classList.add('hidden');
+  $('dots').classList.add('hidden');
+  $('banner').classList.add('hidden');
+  await withCurtain(async () => {
+    setBodyMode('idle');
+    lobby.refreshStandbyMeta();
+    $('cam').classList.toggle('hidden', !app.cameraOk && !app.mouse);
+    $('side').classList.toggle('hidden', !social);
+    $('live').classList.add('hidden');
+    $('board').classList.toggle('hidden', !social);
+    renderBoard($('boardList'), board.top(5, lobby.song), null);
+    $('boardEmpty').classList.toggle('hidden', board.all(lobby.song).length > 0);
+    setText(app.mouse ? '按住滑鼠上下揮動，或按空白鍵打拍' : '站上腳印，舉起右手', app.mouse ? '滑鼠救場模式 · 移到畫面中任一處開始' : '用你的手，管住這群有脾氣的 AI 樂手');
+  });
+}
+
+async function startSession({ tutorialOnly = false } = {}) {
   opts.pid = $('pidInput').value.trim();
   opts.order = Number($('orderInput').value) || 1;
+  opts.song = lobby.song;
+  // Research pilot stays on Ode to Joy so scripts stay comparable
+  if (isPilot()) opts.song = DEFAULT_SONG;
   beatDet.reset();
-  social = !isPilot();
-  if (!tutExplicit) opts.tutorial = social ? 'full' : 'short';
-  app.session = new Session({ ...opts, social, inputMode: app.mouse ? 'mouse' : 'camera' });
+  social = !isPilot() && !tutorialOnly;
+  if (!tutExplicit && !opts._tutLocked) opts.tutorial = social ? 'full' : 'short';
+  if (audio.ready) await audio.loadSong(opts.song);
+  app.session = new Session({
+    ...opts,
+    social,
+    inputMode: app.mouse ? 'mouse' : 'camera',
+    song: opts.song,
+    tutorialOnly,
+  });
   app.sessionT0 = performance.now() / 1000;
+  app.pauseAccum = 0;
   app.baseY = null;
   app.personalCv = null;
-  app.mode = 'session';
   app.shownScore = -1;
+  app.tutorialOnly = tutorialOnly;
+  dwell.reset();
   $('dots').replaceChildren(...Array.from({ length: app.session.opts.tutorial === 'full' ? 3 : 2 }, () => document.createElement('span')));
   $('dots').classList.remove('hidden');
   const rich = app.session.opts.feedback === 'rich';
-  $('side').classList.toggle('hidden', !rich && !social);
+  $('side').classList.toggle('hidden', (!rich && !social) || tutorialOnly);
   $('board').classList.add('hidden');
-  $('live').classList.remove('hidden');
+  $('live').classList.toggle('hidden', tutorialOnly);
   $('scoreBox').classList.toggle('hidden', !social);
   for (const id of ['meterLbl', 'meter', 'meterMsg']) $(id).classList.toggle('hidden', !rich);
+  lobby.refreshStandbyMeta();
+  await withCurtain(async () => {
+    setBodyMode('session');
+    $('cam').classList.toggle('hidden', !app.cameraOk && !app.mouse);
+    $('result').classList.add('hidden');
+  });
 }
+
+function pauseGame() {
+  if (app.mode !== 'session' || !app.session) return;
+  audio.pause();
+  app.pauseStarted = performance.now() / 1000;
+  setBodyMode('paused');
+  audio.ui('back');
+}
+
+function resumeGame() {
+  if (app.mode !== 'paused') return;
+  app.pauseAccum += performance.now() / 1000 - app.pauseStarted;
+  audio.resume();
+  setBodyMode('session');
+  audio.ui('ok');
+}
+
+$('pauseBtn')?.addEventListener('click', () => pauseGame());
+$('resumeBtn')?.addEventListener('click', () => resumeGame());
+$('restartBtn')?.addEventListener('click', () => {
+  audio.ui('ok');
+  startSession({ tutorialOnly: app.tutorialOnly });
+});
+$('quitBtn')?.addEventListener('click', () => {
+  audio.ui('back');
+  goLobby();
+});
+$('standbyBackBtn')?.addEventListener('click', () => {
+  audio.ui('back');
+  goLobby();
+});
+$('againBtn')?.addEventListener('click', () => {
+  audio.ui('start');
+  goIdle();
+});
+$('resultSongsBtn')?.addEventListener('click', () => {
+  audio.ui('move');
+  goLobby('songs');
+});
+$('resultLobbyBtn')?.addEventListener('click', () => {
+  audio.ui('back');
+  goLobby();
+});
 
 // 排行榜列：名次、代號、分數。全部用 textContent。
 function renderBoard(ol, rows, me, rank = 0) {
@@ -216,7 +356,26 @@ function setText(a, b = '') {
   if ($('sub').textContent !== b) $('sub').textContent = b;
 }
 
-// ---- 手勢層：原始手部資料 → 指揮輸入 ----
+function updateTopbar() {
+  const s = app.session;
+  if (!s || (app.mode !== 'session' && app.mode !== 'paused')) return;
+  const p = s.progress;
+  const bar = $('progress');
+  bar.style.setProperty('--p', String(p));
+  bar.setAttribute('aria-valuenow', String(Math.round(p * 100)));
+  const total = CFG.warmup + s.script.length * CFG.eventLen + CFG.finaleLen;
+  const t = Math.max(0, s.playTime);
+  const fmt = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
+  $('progressTime').textContent = s.playT0 === null ? '教學' : `${fmt(t)} / ${fmt(total)}`;
+  const phase =
+    s.phase.startsWith('tutorial') ? '教學' :
+    s.phase === 'finale' ? '終曲' :
+    s.phase === 'play' && s.challenge ? '叛亂！' :
+    s.phase === 'play' ? '演奏中' : '';
+  if ($('phaseTag').textContent !== phase) $('phaseTag').textContent = phase;
+}
+
+// ---- 手勢層 ----
 function readInput(now) {
   let h = null;
   if (app.mouse) {
@@ -224,7 +383,7 @@ function readInput(now) {
     h = { present: m.inside, x: m.x, y: m.y, wristX: m.x, wristY: m.y, size: 0.09, fist: false, confidence: 1, fps: 60 };
   } else {
     h = tracker.poll(now * 1000);
-    if (h && h.present && h.size < CFG.minHandSize) h = { present: false, fps: h.fps }; // 太遠的路人不算
+    if (h && h.present && h.size < CFG.minHandSize) h = { present: false, fps: h.fps };
   }
   let beat = app.pendingBeat;
   app.pendingBeat = false;
@@ -234,7 +393,6 @@ function readInput(now) {
     if (h.present) {
       if (beatDet.update(now, h.y, h.size)) beat = true;
       zoneSel.update(now, h.wristX, true);
-      // 抬手：短期平均高度明顯高於長期基準線
       app.fastY = app.fastY === null ? h.wristY : app.fastY + 0.2 * (h.wristY - app.fastY);
       if (app.baseY === null) app.baseY = h.wristY;
       const raisedNow = app.fastY < app.baseY - 0.9 * h.size;
@@ -246,16 +404,14 @@ function readInput(now) {
       app.fistSince = null;
     }
   } else if (!app.mouse && now - app.lastHandT > 0.5) {
-    app.hand = { present: false }; // 鏡頭沒有新影格
+    app.hand = { present: false };
   }
   const hand = app.hand;
-  // 個人化：暖身結束時凍結這位指揮的個人抖動，據此放寬門檻（難度 3 不放寬）
   const s = app.session;
   if (s && app.personalCv === null && s.phase === 'play' && s.playTime >= CFG.warmup - CFG.announceLead - 0.2) app.personalCv = beatDet.kalman.jitter ?? CFG.steadyCv / CFG.personalFactor;
   let cv = opts.difficulty === 3 ? CFG.steadyCvHard : CFG.steadyCv;
   if (CFG.personalize && opts.difficulty !== 3 && app.personalCv) cv = Math.min(CFG.steadyCvMax, Math.max(cv, CFG.personalFactor * app.personalCv));
   app.cvMax = cv;
-  // 回饋量表：平常顯示「穩定度」（中線＝門檻）；要管大提琴時顯示「力道」（抬手或揮大）
   const steady = beatDet.isSteady(now, cv);
   const beating = beatDet.isBeating(now);
   const ch = s ? s.challenge : null;
@@ -284,7 +440,6 @@ function readInput(now) {
 }
 
 // ---- 主迴圈 ----
-// 展場穩定性：任何一幀出錯都不能讓主迴圈停下來
 function frame() {
   try {
     frameBody();
@@ -297,35 +452,70 @@ function frame() {
 
 function frameBody() {
   const now = performance.now() / 1000;
-  if (app.mode !== 'boot') {
-    const inp = readInput(now);
-    if (app.mode === 'idle') tickIdle(now, inp);
-    else if (app.mode === 'session') tickSession(now, inp);
-    else if (app.mode === 'result' && now > app.resultUntil) toIdle();
+  const phases = {};
+  for (const p of PLAYERS) phases[p.id] = audio.beatPhase(p.id);
 
-    audio.update(app.mode === 'session' ? app.session : null);
-    const phases = {};
-    for (const p of PLAYERS) phases[p.id] = audio.beatPhase(p.id);
-    const idle = app.mode === 'idle';
-    const ui = {
-      rich: (app.session ? app.session.opts : opts).feedback === 'rich',
-      steady: inp.steady,
-      meter: idle ? 0 : app.meter,
-      raise: idle && !app.needClear ? clamp(app.raiseT / raiseNeed(), 0, 1) : null,
-      cursorLabel: idle ? (app.raiseT > 0 ? '保持…' : '') : app.meterKind === 'steady' && inp.steady ? '穩！' : '',
-    };
-    renderer.draw({ mode: app.mode, session: app.mode === 'boot' ? null : app.session, phases, hand: app.hand, tSec: now, ui });
-    if (!$('cam').classList.contains('hidden')) renderer.drawCam(app.mouse ? null : $('video'), app.hand, zoneSel.zone, !app.mouse && app.mode === 'session' && !inp.present, ui.rich);
-    if (app.mode === 'session') drawLive(inp);
-    if (!$('debug').classList.contains('hidden')) drawDebug(inp);
-  } else {
-    renderer.draw({ mode: 'boot', session: null, tSec: now });
+  if (app.mode === 'boot') {
+    dwell.reset();
+    renderer.draw({ mode: 'boot', session: null, phases, tSec: now, ui: { reduceFlash: opts.reduceFlash } });
+    return;
   }
+
+  if (app.mode === 'lobby') {
+    const inp = readInput(now);
+    // Dwell-select with camera; mouse uses normal clicks
+    if (!app.mouse) dwell.update(inp.present, app.hand.x ?? 0.5, app.hand.y ?? 0.5, true);
+    else dwell.reset();
+    // Occasional stray while browsing menu (not during preview)
+    if (!audio.pv) {
+      app.nextStray -= 1 / 60;
+      if (app.nextStray <= 0) {
+        app.nextStray = 8 + Math.random() * 6;
+        const id = audio.stray();
+        if (id) renderer.stray = { id, until: now + 0.9 };
+      }
+    }
+    audio.update(null);
+    renderer.draw({ mode: 'lobby', session: null, phases, hand: app.hand, tSec: now, ui: { reduceFlash: opts.reduceFlash } });
+    return;
+  }
+
+  const inp = readInput(now);
+  dwell.reset();
+
+  if (app.mode === 'idle') tickIdle(now, inp);
+  else if (app.mode === 'session') tickSession(now, inp);
+  else if (app.mode === 'paused') updateTopbar();
+  else if (app.mode === 'result') {
+    const left = Math.max(0, app.resultUntil - now);
+    const hold = CFG.resultHold;
+    const p = hold > 0 ? left / hold : 0;
+    $('autoReturn')?.style.setProperty('--p', String(p));
+    if ($('autoReturnSec')) $('autoReturnSec').textContent = String(Math.ceil(left));
+    if (now > app.resultUntil) goIdle();
+  }
+
+  audio.update(app.mode === 'session' ? app.session : null);
+  const idle = app.mode === 'idle';
+  const ui = {
+    rich: (app.session ? app.session.opts : opts).feedback === 'rich',
+    steady: inp.steady,
+    meter: idle ? 0 : app.meter,
+    raise: idle && !app.needClear ? clamp(app.raiseT / raiseNeed(), 0, 1) : null,
+    cursorLabel: idle ? (app.raiseT > 0 ? '保持…' : '') : app.meterKind === 'steady' && inp.steady ? '穩！' : '',
+    reduceFlash: opts.reduceFlash,
+  };
+  renderer.draw({ mode: app.mode, session: app.mode === 'boot' ? null : app.session, phases, hand: app.hand, tSec: now, ui });
+  if (!$('cam').classList.contains('hidden')) renderer.drawCam(app.mouse ? null : $('video'), app.hand, zoneSel.zone, !app.mouse && app.mode === 'session' && !inp.present, ui.rich);
+  if (app.mode === 'session') {
+    drawLive(inp);
+    updateTopbar();
+  }
+  if (!$('debug').classList.contains('hidden')) drawDebug(inp);
 }
 
 const raiseNeed = () => (app.mouse ? 1.2 : 0.7);
 
-// 左下角即時面板：分數、連擊、量表（只在數值變了才動 DOM）
 function drawLive(inp) {
   const s = app.session;
   if (social) {
@@ -356,7 +546,6 @@ function bumpScore() {
 }
 
 function tickIdle(now, inp) {
-  // 上一位離開後才接受下一位
   if (app.needClear) {
     if (!inp.present || app.mouse) app.needClear = false;
     return;
@@ -364,7 +553,6 @@ function tickIdle(now, inp) {
   const up = inp.present && (app.mouse || app.hand.wristY < 0.8);
   app.raiseT = up ? app.raiseT + 1 / 60 : 0;
   if (app.raiseT > raiseNeed()) return startSession();
-  // 待機：偶爾有樂手失控亂奏
   app.nextStray -= 1 / 60;
   if (app.nextStray <= 0) {
     app.nextStray = 7 + Math.random() * 6;
@@ -373,25 +561,30 @@ function tickIdle(now, inp) {
   }
 }
 
+function sessionTime(now) {
+  return now - app.sessionT0 - app.pauseAccum;
+}
+
 function tickSession(now, inp) {
   const s = app.session;
   if (app.forceAssist && !s.assist) {
     s.assist = true;
     s.log('assist_on', '', '', 'manual');
   }
-  s.update(now - app.sessionT0, inp);
+  s.update(sessionTime(now), inp);
 
   const rich = s.opts.feedback === 'rich';
+  const clickOn = opts.click !== false;
   for (const fx of s.fx.splice(0)) {
     if (fx.type === 'beat') {
       renderer.beat(inp.amp, inp.steady);
-      if (rich) audio.tick(inp.steady, s.playing ? s.gain : 0);
+      if (rich && clickOn) audio.tick(inp.steady, s.playing ? s.gain : 0);
     } else if (fx.type === 'chord') audio.chord();
     else if (fx.type === 'start') audio.restart();
     else if (fx.type === 'announce') audio.blip();
     else if (fx.type === 'hello') audio.hello(fx.player);
     else if (fx.type === 'focus') {
-      if (rich && s.challenge && fx.zone >= 0) audio.select(fx.zone); // 只在有人叛亂時出聲，平常不吵
+      if (rich && s.challenge && fx.zone >= 0) audio.select(fx.zone);
     } else if (fx.type === 'combo') {
       if (rich && social) {
         audio.combo();
@@ -402,7 +595,6 @@ function tickSession(now, inp) {
       renderer.doFlash('#5fd38d');
       if (rich) {
         renderer.celebrate(fx.player);
-        // 飄字只放數字或符號，不寫「為什麼」，以免稀釋 A／B 的操弄
         if (social && fx.points) {
           renderer.popup(`+${fx.points}`, { player: fx.player, color: '#f2c14e', big: true });
           bumpScore();
@@ -415,7 +607,8 @@ function tickSession(now, inp) {
       }
     } else if (fx.type === 'rebel') renderer.doFlash('#ff4d3d');
     else if (fx.type === 'assist') $('banner').classList.remove('hidden');
-    else if (fx.type === 'abort') return toIdle();
+    else if (fx.type === 'abort') return goIdle();
+    else if (fx.type === 'tutorial_exit') return afterTutorial();
     else if (fx.type === 'result') return showResult(now);
   }
   $('banner').textContent = '輔助模式：樂團會幫你穩住拍子';
@@ -449,6 +642,12 @@ function tickSession(now, inp) {
   else setText('穩穩地揮拍', '');
 }
 
+function afterTutorial() {
+  audio.silence();
+  toast('教學完成！可以開始演出了', 'ok');
+  goLobby('menu');
+}
+
 function showResult(now) {
   const s = app.session;
   const prev = Store.controlRates();
@@ -473,29 +672,30 @@ function showResult(now) {
   $('best').textContent = r.best ? `本場最佳瞬間：${r.best.tamedT.toFixed(1)} 秒就把「${s.player(r.best.player).name}」管回來` : '';
   $('code').textContent = `場次碼 ${s.id.slice(-3).toUpperCase()}`;
   $('rank').textContent = social && prev.length >= 5 ? `你的管控率勝過今天 ${Math.round((prev.filter((x) => x < r.controlRate).length / prev.length) * 100)}% 的指揮（共 ${prev.length + 1} 位）` : '';
-  // 排行榜：輔助模式的場次不上榜（與 stats.html 一致）
   $('resultBoard').classList.toggle('hidden', !social);
   document.querySelector('#result .cols').classList.toggle('single', !social);
   if (social) {
     $('finalScore').textContent = r.score.toLocaleString();
     if (s.assist) {
       $('nick').textContent = '輔助模式的場次不列入排行榜';
-      renderBoard($('resultList'), board.top(5), null);
+      renderBoard($('resultList'), board.top(5, s.song), null);
     } else {
-      const res = board.add({ score: r.score, rate: r.controlRate, title: r.titleInfo.name, mouse: s.opts.inputMode !== 'camera' });
+      const res = board.add({ score: r.score, rate: r.controlRate, title: r.titleInfo.name, mouse: s.opts.inputMode !== 'camera', song: s.song });
       const b = document.createElement('b');
       b.textContent = res.entry.name;
       $('nick').replaceChildren('你的代號 ', b, `　第 ${res.rank} 名／今日 ${res.total} 位`);
-      renderBoard($('resultList'), board.top(5), res.entry, res.rank);
+      renderBoard($('resultList'), board.top(5, s.song), res.entry, res.rank);
     }
   }
   $('side').classList.add('hidden');
-  $('cam').classList.add('hidden'); // 結算面板佔滿畫面，鏡頭視窗先收起來
+  $('cam').classList.add('hidden');
   $('result').classList.remove('hidden');
   $('dots').classList.add('hidden');
   setText('', '');
-  app.mode = 'result';
+  setBodyMode('result');
   app.resultUntil = now + CFG.resultHold;
+  $('autoReturn')?.style.setProperty('--p', '1');
+  if ($('autoReturnSec')) $('autoReturnSec').textContent = String(Math.ceil(CFG.resultHold));
 }
 
 function drawDebug(inp) {
@@ -503,7 +703,7 @@ function drawDebug(inp) {
   const f = (x, d = 2) => (x === null || x === undefined ? '-' : Number(x).toFixed(d));
   const lines = [
     `mode ${app.mode}${s ? ' / ' + s.phase : ''}   input ${app.mouse ? 'mouse' : 'camera'} (${tracker.delegate})`,
-    `cond ${opts.condition}  diff ${opts.difficulty}  seed ${opts.seed}  trumpet ${opts.trumpet ? 'on' : 'off'}`,
+    `song ${lobby.song}  cond ${opts.condition}  diff ${opts.difficulty}  seed ${opts.seed}  trumpet ${opts.trumpet ? 'on' : 'off'}`,
     `tut ${opts.tutorial}  fb ${opts.feedback}  ${social ? '展場' : 'PILOT（無分數／排行榜）'}  score ${s ? Math.round(s.score) : '-'}  combo ${s ? s.combo : '-'}`,
     `FPS ${f(inp.fps, 0)}  conf ${f(inp.confidence)}  present ${inp.present}  hand ${f(app.hand.size, 3)}`,
     `bpm ${f(inp.bpm, 0)}  cv ${f(beatDet.cv)}  amp ${f(inp.amp)}  steady ${inp.steady}  raised ${inp.raised}`,
@@ -511,7 +711,7 @@ function drawDebug(inp) {
     `Kalman bpm ${f(beatDet.kalman.bpm, 0)}  個人抖動 ${f(beatDet.kalman.jitter, 3)}  凍結 ${f(app.personalCv, 3)}  穩定門檻 ${f(app.cvMax)}`,
   ];
   if (s) {
-    lines.push(`t ${f(s.t, 1)}  play ${f(s.playTime, 1)}  bpm ${f(s.bpm, 0)}  gain ${f(s.gain)}  assist ${s.assist}`);
+    lines.push(`t ${f(s.t, 1)}  play ${f(s.playTime, 1)}  bpm ${f(s.bpm, 0)}  gain ${f(s.gain)}  assist ${s.assist}  progress ${f(s.progress)}`);
     for (const p of s.players) lines.push(`${p.id.padEnd(7)} r ${f(p.r)} c ${f(p.c)} o ${f(p.o, 0).padStart(4)}ms dev ${f(p.tempoDev * 100, 0)}% ${p.rebelling ? 'REBEL' : ''}${p.correcting ? ' ✔' : ''}`);
   }
   lines.push(`已存 ${Store.count()} 場`);

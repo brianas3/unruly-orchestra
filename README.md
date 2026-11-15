@@ -16,7 +16,7 @@
 cd app
 npm ci            # 依 lockfile 安裝（只需一次，需網路）
 npm run assets    # 產生 MIDI、樂句庫、複製 WASM（已產生過，可略）
-npm test          # 41 個單元測試
+npm test          # 68 個單元測試
 npm run build && npm run preview   # http://127.0.0.1:4173 ，之後可斷網
 ```
 
@@ -26,15 +26,32 @@ npm run build && npm run preview   # http://127.0.0.1:4173 ，之後可斷網
 
 | 項目 | 說明 |
 |---|---|
-| 開始 | 舉手約 0.7 秒（游標外圈會跑一圈）→ 新手教學（①揮拍 4 下 ②依序點名右／中／左 ③練習把阿急管回來）→ 暖身 → 三起叛亂 → 終曲 → 結算＋今日排行榜 |
+| 開始 | 標題選鏡頭／滑鼠 → 大廳 →「開始演出」→ 待機舉手約 0.7 秒 → 教學 → 暖身 → 三起叛亂 → 終曲 → 結算 |
+| `Esc` | 場中暫停／繼續 |
+| `F` | 全螢幕 |
 | `D` | 工作人員除錯層（FPS、信心值、各樂手 r／c、匯出 CSV、清除資料、切換條件／難度／小號） |
 | `M` | 滑鼠救場模式（滑鼠位置＝手；上下移動或按空白鍵打拍） |
-| `R` | 強制重置回待機 |
+| `R` | 強制重置回大廳 |
 | URL 參數 | `?cond=A|B&pid=P01&order=1&diff=1|2|3&seed=42&trumpet=0|1&debug=1`；v1.1 新增 `mode=pilot`、`tut=full|short`、`fb=rich|basic`（見下方「v1.1」） |
 | 問卷 | `/survey.html?mode=exhibit` 或 `?mode=pilot&pid=P01&cond=A`；長按標題 2 秒開工作人員面板 |
 | 即時分布 | `/stats.html`：全場管控率分布與稱號統計，每 5 秒更新（海報「即時管控率」用；需與遊戲同一台電腦、同一個瀏覽器） |
 
 資料存在瀏覽器 localStorage，除錯層「匯出 CSV」會下載 `summary_*.csv` 與 `events_*.csv`（欄位定義見 `research/analysis/README.md`）。**不儲存任何影像。**
+
+## v1.2：遊戲大廳、多曲目、暫停（2026-11-14）
+
+啟動後先進入**標題畫面 → 主選單**，不再直接進待機。
+
+| 大廳功能 | 說明 |
+|---|---|
+| 開始演出 | 進待機（舉手／移入滑鼠開始）；曲目顯示在按鈕上 |
+| 選擇曲目 | 《小星星》88／《歡樂頌》108／《聖誕鈴聲》126；可試聽 |
+| 新手教學 | 只跑教學、不進正式演奏、不寫研究 CSV／不上排行榜 |
+| 排行榜 | 依曲目分頁，今日前 10 名 |
+| 設定 | 主／樂／效音量、拍點音、難度、輸入、教學長短、減少閃爍、全螢幕、清排行榜 |
+| 玩法說明 | 圖文教學與快捷鍵 |
+
+場內新增頂部進度條（曲名＋進度＋暫停）、Esc 暫停（繼續／重來／回大廳）。結算可「再來一次／選曲／回大廳」。研究場次（`?mode=pilot` 或有 `pid`）仍強制用《歡樂頌》。URL 可加 `?song=twinkle|ode|jingle`。
 
 ## v1.1：即時回饋、新手教學、排行榜、放大鏡頭（2026-11-13）
 
@@ -84,8 +101,11 @@ npm run build && npm run preview   # http://127.0.0.1:4173 ，之後可斷網
 | `ui/renderer.js` | 3.4 舞台、叛逆值條、意圖泡泡、拍點圓環 |
 | `core/store.js` | 6.4 事件 log → CSV |
 | `core/leaderboard.js` | v1.1 今日排行榜（與研究資料分開存） |
-| `scripts/` | 自編《歡樂頌》三聲部 → MIDI；Markov 樂句庫生成 |
-| `tools/render.html` | 開發用：離線算繪 24 秒演奏並量測音量（`npx vite` 後開 `/tools/render.html`）；`tools/render_check.wav` 是算繪結果，可直接試聽 |
+| `core/songs.js` | v1.2 曲目清單（歡樂頌／小星星／Jingle Bells）；樂譜在 `public/score/<id>.mid`、`<id>.meta.json` |
+| `ui/lobby.js` | v1.2 大廳（選單／選曲／排行／設定／玩法、停留選取、布幕轉場） |
+| `styles/*.css` | v1.2 設計代符與大廳／場內樣式（由 `style.css` 匯入） |
+| `scripts/` | 自編三首三聲部編曲 → MIDI；Markov 樂句庫生成（D／A／G 和弦） |
+| `tools/render.html` | 開發用：離線算繪 24 秒演奏並量測音量（`npx vite` 後開 `/tools/render.html`，可加 `?song=twinkle\|jingle`）；`tools/render_check.wav` 是算繪結果，可直接試聽 |
 
 ## 與大綱不同之處（刻意的決定，請組內確認）
 
@@ -97,7 +117,7 @@ npm run build && npm run preview   # http://127.0.0.1:4173 ，之後可斷網
 6. **大提琴的糾正動作**＝手移到右邊＋（抬手 或 大幅度揮拍），不要求拍子穩定。
 7. **MIDI 由腳本產生**（`scripts/build-midi.mjs`），不是 MuseScore 匯出；之後可用同音軌名稱的 MuseScore MIDI 直接覆蓋。
 8. **取樣為 AAC（.m4a）**，不是 OGG（本機沒有 ffmpeg）；全部來自 VSCO 2 CE（CC0），共 1.1 MB。
-9. 加分項「第二首曲（匈牙利舞曲第 5 號）」**沒有做**：編曲需要對照樂譜，憑記憶寫容易寫錯音。架構已支援換曲（換 `public/score/` 的 MIDI 與 meta）。
+9. 加分項「第二首曲（匈牙利舞曲第 5 號）」**沒有做**：編曲需要對照樂譜，憑記憶寫容易寫錯音。v1.2 改加兩首旋律簡單、可逐音確認的公有領域曲：《小星星》（88 BPM）與《Jingle Bells》副歌（126 BPM），皆為 D 大調自編三聲部（`scripts/build-midi.mjs`）。研究用場次仍固定用《歡樂頌》。
 10. 結算畫面多了「場次碼」（session_id 末 3 碼），方便工作人員把問卷與場次對起來；問卷頁目前仍需手動輸入。
 
 ## 已驗證／尚未驗證

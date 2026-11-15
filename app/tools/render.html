@@ -12,9 +12,10 @@ import { Scheduler } from '../src/audio/scheduler.js';
 import { mulberry32 } from '../src/core/rng.js';
 
 const SECONDS = 24;
+const SONG = new URLSearchParams(location.search).get('song') || 'ode'; // /tools/render.html?song=twinkle|ode|jingle
 const [meta, midiBuf, phrases, manifest] = await Promise.all([
-  fetch('/score/ode.meta.json').then((r) => r.json()),
-  fetch('/score/ode.mid').then((r) => r.arrayBuffer()),
+  fetch(`/score/${SONG}.meta.json`).then((r) => r.json()),
+  fetch(`/score/${SONG}.mid`).then((r) => r.arrayBuffer()),
   fetch('/score/phrases.json').then((r) => r.json()),
   fetch('/samples/manifest.json').then((r) => r.json()),
 ]);
@@ -40,7 +41,7 @@ for (let i = 0; i <= SECONDS * 60; i++) {
   vn.rebelling = t >= 6 && t < 12; vn.tempoDev = vn.rebelling ? 0.2 : 0;
   vc.rebelling = t >= 12 && t < 18; vc.tempoDev = vc.rebelling ? -0.2 : 0; vc.gain = vc.rebelling ? 0.4 : 1;
   tp.rebelling = tp.improvising = t >= 18;
-  for (const n of sched.update(t, 108, players)) notes.push({ ...n, gain: players.find((p) => p.id === n.id).gain });
+  for (const n of sched.update(t, meta.bpm, players)) notes.push({ ...n, gain: players.find((p) => p.id === n.id).gain });
 }
 
 const mix = { violin: 0.5, trumpet: 0.45, cello: 0.55 }; // 離線算繪實測：三聲部疊加峰值需留餘裕，否則爆音
@@ -71,7 +72,7 @@ const stats = (buf) => {
   return { peak: +peak.toFixed(3), rmsDbPer6s: rms, clipped };
 };
 
-const out = { notes: {}, stems: {} };
+const out = { song: SONG, bpm: meta.bpm, notes: {}, stems: {} };
 for (const id of Object.keys(buffers)) out.notes[id] = notes.filter((n) => n.id === id).length;
 for (const id of Object.keys(buffers)) out.stems[id] = stats(await render(id));
 const full = await render(null);

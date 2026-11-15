@@ -1,10 +1,13 @@
 import * as Tone from 'tone';
 import { Midi } from '@tonejs/midi';
 import { CFG, PLAYERS } from '../config.js';
-import { mulberry32 } from '../core/rng.js';
+import { mulberry32, clamp } from '../core/rng.js';
+import { SONGS, DEFAULT_SONG, songById } from '../core/songs.js';
 import { Scheduler } from './scheduler.js';
 
 const BASE = import.meta.env.BASE_URL;
+const PREVIEW_GAIN = 0.7; // 大廳試聽音量（正式演奏約 0.5–1）
+const clamp01 = (x) => clamp(Number(x) || 0, 0, 1);
 
 // 音訊引擎。
 // 大綱原訂 Tone.Transport + Tone.Part；但「某一位樂手搶拍／拖拍」需要每個聲部有自己的速度，
@@ -15,39 +18,63 @@ export class AudioEngine {
     this.voices = {};
     this.usingSamples = false;
     this.rng = mulberry32(99);
+    this.songs = new Map(); // id → Promise<{meta, score}>（解析過的樂譜快取）
+    this.songId = null;
+    this.volumes = { master: 1, music: 1, sfx: 1 };
+    this.paused = false;
+    this.pv = null; // 大廳試聽：{id, sched, players, timer}
+    this.pvReq = 0;
   }
 
-  async init() {
+  /** @param onProgress (fraction 0..1, label) 資源載入進度，給開機畫面的進度條 */
+  async init({ onProgress } = {}) {
+    const total = 2 + SONGS.length + PLAYERS.length;
+    let done = 0;
+    const step = (label) => {
+      done++;
+      try {
+        if (onProgress) onProgress(Math.min(1, done / total), label);
+      } catch (e) {
+        console.warn('onProgress', e.message);
+      }
+    };
+    const tick = (promise, label) => promise.finally(() => step(label));
+
     await Tone.start();
     const ctx = Tone.getContext();
     ctx.lookAhead = 0.03;
-    this.master = new Tone.Gain(0).toDestination();
+    // 輸出級：使用者音量（設定頁）獨立一級，放在場次控制的 master.gain 之後，兩者各自 ramp、互不干擾。
+    //   各聲部 → reverb → limiter ─┬→ master（場次音量）─┬→ musicBus ─┐
+    //                              └→ pvGain（大廳試聽）─┘            ├→ out（總音量）→ 喇叭
+    //   音效 → sfxGain ─────────────────────────────────→ sfxBus ───┘
+    // 三個音量預設 1（unity），聲音與 v1.1 相同。
+    this.out = new Tone.Gain(this.volumes.master).toDestination();
+    this.musicBus = new Tone.Gain(this.volumes.music).connect(this.out);
+    this.sfxBus = new Tone.Gain(this.volumes.sfx).connect(this.out);
+    this.master = new Tone.Gain(0).connect(this.musicBus);
+    this.pvGain = new Tone.Gain(0).connect(this.musicBus);
     this.limiter = new Tone.Limiter(-2).connect(this.master);
+    this.limiter.connect(this.pvGain);
     this.reverb = new Tone.Freeverb({ roomSize: 0.6, dampening: 3500, wet: 0.16 }).connect(this.limiter);
-    this.sfxGain = new Tone.Gain(0.5).toDestination();
+    this.sfxGain = new Tone.Gain(0.5).connect(this.sfxBus);
 
-    const [meta, midiBuf, phrases, manifest] = await Promise.all([
-      fetch(`${BASE}score/ode.meta.json`).then((r) => r.json()),
-      fetch(`${BASE}score/ode.mid`).then((r) => r.arrayBuffer()),
-      fetch(`${BASE}score/phrases.json`).then((r) => r.json()).catch(() => null),
-      fetch(`${BASE}samples/manifest.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    // 所有曲子開機時一次載完（檔案很小）：之後換曲、試聽不用等，也確保都進了離線快取。
+    // 預設曲載入失敗就整個失敗（與 v1.1 相同）；其他曲子失敗只是選不到。
+    const others = SONGS.filter((s) => s.id !== DEFAULT_SONG).map((s) =>
+      tick(this._load(s.id), s.title).catch((e) => console.warn('樂譜載入失敗', s.id, e.message)),
+    );
+    const [, phrases, manifest] = await Promise.all([
+      tick(this._load(DEFAULT_SONG), songById(DEFAULT_SONG).title),
+      tick(fetch(`${BASE}score/phrases.json`).then((r) => r.json()).catch(() => null), '小號樂句庫'),
+      tick(fetch(`${BASE}samples/manifest.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null), '取樣清單'),
     ]);
-    this.meta = meta;
     this.phrases = phrases;
-    this.length = meta.bars * meta.beatsPerBar;
-
-    // @tonejs/midi 解析自編 MIDI → 以「拍」為單位的音符
-    const midi = new Midi(midiBuf);
-    const ppq = midi.header.ppq;
-    this.score = {};
-    for (const tr of midi.tracks) {
-      this.score[tr.name] = tr.notes.map((n) => ({ b: n.ticks / ppq, d: n.durationTicks / ppq, m: n.midi, v: n.velocity }));
-    }
 
     const mix = { violin: 0.5, trumpet: 0.45, cello: 0.55 }; // 離線算繪實測：三聲部疊加峰值需留餘裕，否則爆音
     const pan = { violin: -0.45, trumpet: 0, cello: 0.45 };
     await Promise.all(
       PLAYERS.map(async (p) => {
+        const loaded = () => step(`${p.inst}音色`);
         const gain = new Tone.Gain(mix[p.id]);
         const panner = new Tone.Panner(pan[p.id]).connect(this.reverb);
         gain.connect(panner);
@@ -76,15 +103,17 @@ export class AudioEngine {
         }
         inst.connect(gain);
         this.voices[p.id] = { inst, gain, mix: mix[p.id] };
+        loaded();
       }),
     );
+    await Promise.all(others);
 
     this.bell = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'triangle' }, envelope: { attack: 0.002, decay: 0.35, sustain: 0, release: 0.3 } }).connect(this.sfxGain);
     // 音效失敗不該影響遊戲：全部包起來
     // 拍點回饋：玩家自己被偵測到的那一拍（不是節拍器）。很短、很小聲，樂團大聲時再壓低。
     this.click = new Tone.MembraneSynth({ pitchDecay: 0.008, octaves: 2.5, envelope: { attack: 0.001, decay: 0.09, sustain: 0, release: 0.04 }, volume: -14 }).connect(this.sfxGain);
     this.lastClick = 0;
-    for (const k of ['chord', 'ding', 'blip', 'fanfare', 'stray', 'tick', 'select', 'fail', 'combo', 'hello']) {
+    for (const k of ['chord', 'ding', 'blip', 'fanfare', 'stray', 'tick', 'select', 'fail', 'combo', 'hello', 'ui']) {
       const fn = this[k].bind(this);
       this[k] = (...a) => {
         try {
@@ -94,22 +123,170 @@ export class AudioEngine {
         }
       };
     }
-    this.sched = new Scheduler({ score: this.score, meta, phrases, rng: this.rng });
+    await this._activate(DEFAULT_SONG);
     this.ready = true;
+  }
+
+  // 讀一首曲子的 meta 與 MIDI（有快取；失敗不留在快取裡，下次可重試）
+  _load(id) {
+    if (!this.songs.has(id)) {
+      const p = Promise.all([fetch(`${BASE}score/${id}.meta.json`).then((r) => r.json()), fetch(`${BASE}score/${id}.mid`).then((r) => r.arrayBuffer())]).then(([meta, buf]) => {
+        // @tonejs/midi 解析自編 MIDI → 以「拍」為單位的音符
+        const midi = new Midi(buf);
+        const ppq = midi.header.ppq;
+        const score = {};
+        for (const tr of midi.tracks) score[tr.name] = tr.notes.map((n) => ({ b: n.ticks / ppq, d: n.durationTicks / ppq, m: n.midi, v: n.velocity }));
+        for (const p of PLAYERS) if (!score[p.id]) throw new Error(`${id}.mid 缺少音軌 ${p.id}`);
+        return { meta, score };
+      });
+      p.catch(() => this.songs.delete(id));
+      this.songs.set(id, p);
+    }
+    return this.songs.get(id);
+  }
+
+  async _activate(id) {
+    const { meta, score } = await this._load(id);
+    this.meta = meta;
+    this.score = score;
+    this.length = meta.bars * meta.beatsPerBar;
+    this.bpm = meta.bpm; // 這首曲子的目標速度（Session 用 songs.js 的同一個值）
+    this.sched = new Scheduler({ score, meta, phrases: this.phrases, rng: this.rng });
+    this.songId = id;
+  }
+
+  /**
+   * 換曲：切換正式演奏用的樂譜與排程器。要在 new Session({song}) 之前 await 完成。
+   * 已是這首就不做事；不認得的 id 退回預設曲。場次進行中不要呼叫（排程器會從頭來）。
+   */
+  async loadSong(id) {
+    if (!this.ready) return this.songId; // 要先 init()
+    id = songById(id).id;
+    const req = (this.loadReq = (this.loadReq || 0) + 1);
+    if (id === this.songId) return id;
+    await this._load(id);
+    if (req === this.loadReq) await this._activate(id); // 連按換曲：只有最後一次生效
+    return this.songId;
+  }
+
+  /** 使用者音量（設定頁）。各 0..1，可只給其中幾個；與場次控制的音量相乘。 */
+  setVolumes(v = {}) {
+    for (const k of ['master', 'music', 'sfx']) if (v[k] !== undefined && v[k] !== null) this.volumes[k] = clamp01(v[k]);
+    if (this.out) {
+      this.out.gain.rampTo(this.volumes.master, 0.05);
+      this.musicBus.gain.rampTo(this.volumes.music, 0.05);
+      this.sfxBus.gain.rampTo(this.volumes.sfx, 0.05);
+    }
+    return { ...this.volumes };
+  }
+
+  // ---- 大廳試聽 ----
+  // 不經過 Session：用自己的排程器照譜、照該曲速度循環播放，走 pvGain（不碰場次用的 master.gain）。
+  // 可重複呼叫；換另一首會先收掉前一首。不改變 songId（正式演奏用哪首仍由 loadSong 決定）。
+  async preview(id) {
+    if (!this.ready) return;
+    id = songById(id).id;
+    const req = ++this.pvReq;
+    if (this.pv && this.pv.id === id) return;
+    let song;
+    try {
+      song = await this._load(id);
+    } catch (e) {
+      console.warn('試聽載入失敗', id, e.message);
+      return;
+    }
+    if (req !== this.pvReq) return; // 等載入時又換了一首或已停止
+    try {
+      const now = Tone.now();
+      const switching = !!this.pv;
+      this._pvHalt(now);
+      // Sampler 已觸發的音收不回來：換曲時先淡出、空 0.3 秒讓前一首的尾音過去，再淡入新的
+      const t0 = now + (switching ? 0.3 : 0.02);
+      const g = this.pvGain.gain;
+      if (switching) g.rampTo(0, 0.1, now);
+      g.rampTo(PREVIEW_GAIN, 0.5, t0);
+      for (const v of Object.values(this.voices)) v.gain.gain.rampTo(v.mix, 0.1);
+      // 計時器的間隔不如畫面幀穩定，lookAhead 放寬一點
+      const sched = new Scheduler({ score: song.score, meta: song.meta, phrases: null, rng: this.rng, cfg: { ...CFG, lookAhead: 0.2 } });
+      sched.restart(t0);
+      const players = PLAYERS.map((p) => ({ id: p.id, rebelling: false, tempoDev: 0, o: 0, improvising: false }));
+      const pv = { id, sched, players, bpm: song.meta.bpm, t0, timer: null };
+      pv.timer = setInterval(() => this._pvTick(pv), 25);
+      this.pv = pv;
+    } catch (e) {
+      console.warn('試聽', e.message);
+    }
+  }
+
+  _pvTick(pv) {
+    if (this.pv !== pv) return;
+    try {
+      const now = Tone.now();
+      if (now < pv.t0) return;
+      for (const n of pv.sched.update(now, pv.bpm, pv.players)) {
+        this.voices[n.id].inst.triggerAttackRelease(Tone.Frequency(n.midi, 'midi').toNote(), n.dur, n.when, n.vel);
+      }
+    } catch (e) {
+      console.warn('試聽', e.message);
+    }
+  }
+
+  // 停掉試聽的排程（不動音量）。releaseAll 只對合成器備援有效；取樣的尾音靠 pvGain 淡出蓋掉。
+  _pvHalt(time) {
+    if (!this.pv) return;
+    clearInterval(this.pv.timer);
+    this.pv = null;
+    for (const v of Object.values(this.voices)) v.inst.releaseAll(time);
+  }
+
+  /** 停止試聽（淡出）。沒在試聽時呼叫也安全。 */
+  stopPreview(fade = 0.3) {
+    this.pvReq++; // 還在載入中的 preview() 作廢
+    if (!this.ready || !this.pv) return;
+    try {
+      const now = Tone.now();
+      this._pvHalt(now + fade);
+      this.pvGain.gain.rampTo(0, fade, now);
+    } catch (e) {
+      console.warn('試聽', e.message);
+    }
   }
 
   // 從頭開始演奏
   restart() {
+    this.stopPreview(0.05);
+    this.paused = false;
     this.sched.restart(Tone.now());
   }
 
   silence() {
-    if (this.ready) this.master.gain.rampTo(0, 0.3);
+    if (!this.ready) return;
+    this.stopPreview();
+    this.paused = false;
+    this.sched.resume(Tone.now());
+    this.master.gain.rampTo(0, 0.3);
+  }
+
+  // ---- 暫停／繼續 ----
+  // 只凍結樂團（排程器與音量）；音效照常，暫停選單才有聲音。
+  // Session 的時間由呼叫端負責凍結：暫停期間不要呼叫 session.update()，繼續後傳入的 t 要扣掉暫停的時間。
+  pause() {
+    if (!this.ready || this.paused) return;
+    this.paused = true;
+    this.sched.pause();
+    this.chordUntil = 0;
+    this.master.gain.rampTo(0, 0.08);
+  }
+  resume() {
+    if (!this.ready || !this.paused) return;
+    this.paused = false;
+    this.sched.resume(Tone.now()); // 音量由下一幀的 update() 拉回來
   }
 
   // 每幀呼叫：依場次狀態推進各聲部時鐘並排程音符
   update(session) {
-    if (!this.ready) return;
+    if (!this.ready || this.paused) return;
+    if (session && this.pv) this.stopPreview(0.15); // 進了場次還在試聽：收掉
     if (!session || !session.playing) {
       if (!this.chordUntil || Tone.now() > this.chordUntil) this.master.gain.rampTo(0, 0.4);
       return;
@@ -128,7 +305,8 @@ export class AudioEngine {
 
   // 各聲部目前的拍位（給角色動畫用）
   beatPhase(id) {
-    return this.sched ? this.sched.voices[id].pos : 0;
+    const s = this.pv ? this.pv.sched : this.sched; // 試聽時回傳試聽的拍位，大廳的角色可以跟著動
+    return s ? s.voices[id].pos : 0;
   }
 
   // ---- 音效 ----
@@ -178,6 +356,14 @@ export class AudioEngine {
     const t = Tone.now();
     ['A5', 'C#6', 'E6'].forEach((n, i) => this.bell.triggerAttackRelease(n, 0.12, t + i * 0.06, 0.35));
   }
+  // 選單音效：'move'（移動游標）｜'ok'（確定）｜'back'（返回）｜'start'（開始演奏）。短、小聲。
+  ui(kind) {
+    if (!this.ready) return;
+    const t = Tone.now();
+    const seq = { move: [['E6', 0.04, 0.1]], ok: [['A5', 0.08, 0.16], ['E6', 0.12, 0.16]], back: [['E6', 0.08, 0.14], ['A5', 0.12, 0.14]], start: [['A5', 0.1, 0.2], ['C#6', 0.1, 0.2], ['E6', 0.1, 0.2], ['A6', 0.3, 0.22]] }[kind];
+    if (!seq) return;
+    seq.forEach(([n, d, v], i) => this.bell.triggerAttackRelease(n, d, t + i * 0.07, v));
+  }
   // 教學點名：被點到的樂手自己應一聲
   hello(id) {
     if (!this.ready || !this.voices[id]) return;
@@ -188,7 +374,7 @@ export class AudioEngine {
   }
   // 待機時偶爾失控亂奏
   stray() {
-    if (!this.ready) return;
+    if (!this.ready || this.pv) return; // 試聽中不亂奏
     const ids = Object.keys(this.voices);
     const id = ids[Math.floor(Math.random() * ids.length)];
     const base = { violin: 76, trumpet: 69, cello: 50 }[id];

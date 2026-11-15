@@ -129,3 +129,15 @@ Rscript research/analysis/01_analyze_pilot.R research/data/pilot <session_id>
 
 events 新增 `tutorial_point`、`practice_start`、`practice_end`，都發生在 `tutorial_done` 之前，不計入任何指標。`beat_cv` 自 v1.1 起只計正式演奏的拍子。
 
+## v1.2 新增的 summary 欄位（2026-11-14）
+
+接在 `build_version` 之後（最後一欄），原有欄位順序不變。分析腳本以欄名取用，不受影響；`read_all_csv()` 用 `bind_rows` 合併，v1.1（沒有這一欄）與 v1.2 的檔案可以放在同一個資料夾，舊資料的 `song` 會是 `NA`（實測過）。
+
+| 欄位 | 說明 |
+|---|---|
+| `song` | 這場演奏的曲目 id：`ode`（歡樂頌，預設）／`twinkle`（小星星）／`jingle`（Jingle Bells）。v1.1 的資料沒有這一欄，一律是 `ode` |
+
+- 曲目只改變樂譜與目標速度（88／108／126 BPM）；叛亂的順序、時間點、幅度與計分都不看曲目（有單元測試）。但不同速度下「穩定揮拍」的難易可能不同，**先導測試請固定用 `ode`**；展覽資料若混了多首，比較管控率前先依 `song` 分組或只取 `ode`。目前三支腳本沒有依 `song` 篩選。
+- events 新增 `tutorial_only_end`：只出現在大廳「只玩教學」的場次。這種場次沒有 `tutorial_done`、沒有 summary，也不會被存檔，正常情況下不會出現在匯出的 CSV 裡。
+- `build_version` 為 `1.2.0`。
+

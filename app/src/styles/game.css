@@ -1,0 +1,754 @@
+/* ── 場內 HUD、待機、暫停、結算 ───────────────────────────────────────── */
+
+/* 依 body[data-mode] 顯示（新元件預設不顯示；舊元素仍由 .hidden 控制） */
+#topbar,
+#standby,
+#cta,
+.result-actions {
+  display: none;
+}
+body:is([data-mode='session'], [data-mode='paused']) #topbar {
+  display: flex;
+}
+body[data-mode='idle'] #standby {
+  display: block;
+}
+body[data-mode='idle'] #cta {
+  display: inline-grid;
+}
+body[data-mode='paused'] #pause {
+  display: grid;
+  animation: fadeIn 0.2s;
+}
+body[data-mode='result'] .result-actions {
+  display: flex;
+}
+body[data-mode='lobby'] :is(#hud, #side, #cam, #result) {
+  display: none !important;
+}
+
+/* ── 提示文字（下方中央，夾在兩個面板中間）── */
+#hud {
+  position: fixed;
+  left: calc(var(--camw) + 2.25rem);
+  right: calc(var(--camw) + 2.25rem);
+  bottom: 1.25rem;
+  padding: 0 0.25rem;
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+}
+#prompt {
+  font-size: clamp(1.45rem, 3.5vw, 2.8rem);
+  font-weight: 800;
+  line-height: 1.22;
+  letter-spacing: 0.05em;
+  text-shadow:
+    0 0.12em 0 rgba(0, 0, 0, 0.55),
+    0 0.2em 1em rgba(0, 0, 0, 0.85);
+}
+#sub {
+  margin-top: 0.35em;
+  min-height: 1.4em;
+  font-size: clamp(1rem, 1.8vw, 1.45rem);
+  color: var(--fg-2);
+  text-shadow: 0 0.1em 0.6em rgba(0, 0, 0, 0.9);
+}
+#banner {
+  display: inline-block;
+  margin-bottom: 0.6rem;
+  padding: 0.25em 1.1em;
+  border: 1.5px solid var(--green);
+  border-radius: 99px;
+  background: rgba(20, 60, 40, 0.75);
+  color: var(--green);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+/* 教學步驟：①─②─③ */
+#dots {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0.7rem;
+  counter-reset: step;
+}
+#dots span {
+  display: inline-grid;
+  place-items: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border: 2px solid var(--gold);
+  border-radius: 50%;
+  background: rgba(9, 11, 24, 0.75);
+  color: var(--gold);
+  font: 700 0.85rem/1 var(--font-num);
+  counter-increment: step;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+#dots span::before {
+  content: counter(step);
+}
+#dots span + span {
+  margin-left: 1.6rem;
+  position: relative;
+}
+#dots span + span::after {
+  content: '';
+  position: absolute;
+  right: calc(100% + 2px);
+  top: 50%;
+  width: 1.6rem;
+  height: 2px;
+  background: var(--line-strong);
+}
+#dots span.on {
+  background: var(--gold);
+  color: var(--on-accent);
+}
+/* 待機的行動呼籲圖示 */
+#cta {
+  place-items: center;
+  width: 4rem;
+  height: 4rem;
+  margin-bottom: 0.5rem;
+  border: 2px solid var(--gold);
+  border-radius: 50%;
+  background: rgba(9, 11, 24, 0.7);
+  color: var(--gold);
+  animation: ctaPulse 1.6s ease-in-out infinite;
+}
+#cta .ico {
+  width: 2.2rem;
+  height: 2.2rem;
+  animation: ctaRaise 1.6s ease-in-out infinite;
+}
+body[data-input='mouse'] .cta-cam,
+body:not([data-input='mouse']) .cta-mouse {
+  display: none;
+}
+@keyframes ctaPulse {
+  50% {
+    box-shadow: 0 0 0 0.8rem rgba(242, 193, 78, 0);
+  }
+  0% {
+    box-shadow: 0 0 0 0 rgba(242, 193, 78, 0.5);
+  }
+}
+@keyframes ctaRaise {
+  50% {
+    translate: 0 -0.3rem;
+  }
+}
+
+/* ── 頂列：曲名＋進度＋暫停（右邊讓給畫布上的 BPM 圓環）── */
+#topbar {
+  position: fixed;
+  left: 0.9rem;
+  right: calc(176 * var(--u));
+  top: 0.7rem;
+  align-items: center;
+  gap: 0.8rem;
+  height: var(--hit);
+  padding-right: 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: linear-gradient(180deg, rgba(20, 24, 51, 0.88), rgba(9, 11, 24, 0.88));
+  box-shadow: var(--shadow-1);
+  animation: dropIn 0.4s var(--ease);
+}
+#pauseBtn {
+  margin: -1px 0 -1px -1px;
+}
+.tb-song {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  flex: 0 1 auto;
+  white-space: nowrap;
+}
+.tb-song .ico {
+  width: 1.15rem;
+  height: 1.15rem;
+  color: var(--gold);
+}
+#songTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+.tb-sub {
+  flex: none;
+  font-family: var(--font-en);
+  font-style: italic;
+  font-size: 0.9rem;
+  color: var(--fg-3);
+}
+.tb-sub:empty {
+  display: none;
+}
+.tb-progress {
+  flex: 1 1 8rem;
+  min-width: 4rem;
+  height: 0.4rem;
+}
+.tb-time {
+  flex: none;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-2);
+}
+.tb-time:empty {
+  display: none;
+}
+@keyframes dropIn {
+  from {
+    opacity: 0;
+    transform: translateY(-1rem);
+  }
+}
+
+/* ── 待機 ── */
+#standby {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  animation: fadeIn 0.4s;
+}
+#standby > * {
+  pointer-events: auto;
+}
+#standbyBackBtn {
+  position: absolute;
+  left: 0.9rem;
+  top: 0.8rem;
+  background-color: rgba(9, 11, 24, 0.8);
+}
+.plaque {
+  position: absolute;
+  left: 50%;
+  top: 0.8rem;
+  translate: -50% 0;
+  max-width: min(60vw, 34rem);
+  padding: 0.45rem 1.8rem 0.55rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: linear-gradient(180deg, rgba(20, 24, 51, 0.92), rgba(9, 11, 24, 0.92));
+  box-shadow:
+    var(--shadow-1),
+    inset 0 0 0 0.22rem rgba(9, 11, 24, 0.9),
+    inset 0 0 0 calc(0.22rem + 1px) var(--line);
+  text-align: center;
+}
+.plaque .eyebrow {
+  font-size: 0.7rem;
+}
+.plaque-title {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 900;
+  line-height: 1.25;
+  letter-spacing: 0.1em;
+  color: var(--gold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plaque-meta {
+  font-size: 0.85rem;
+  color: var(--fg-2);
+}
+.plaque-meta:empty {
+  display: none;
+}
+
+/* ── 左下：分數／量表／待機排行榜 ── */
+#side,
+#cam {
+  position: fixed;
+  bottom: 1rem;
+  width: var(--camw);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--sf);
+  box-shadow:
+    var(--shadow-1),
+    inset 0 0 0 0.22rem rgba(9, 11, 24, 0.9),
+    inset 0 0 0 calc(0.22rem + 1px) var(--line);
+}
+#side {
+  left: 1rem;
+  padding: 0.75rem 1rem 0.8rem;
+  text-align: center;
+  pointer-events: none;
+}
+#side .label {
+  font-size: 0.72rem;
+}
+#side .board {
+  margin-top: 0.4rem;
+  font-size: 0.9rem;
+}
+#score,
+#finalScore {
+  font-weight: 900;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+#score {
+  font-size: 3.4rem;
+  color: var(--gold);
+  text-shadow: 0 0.08em 0 rgba(0, 0, 0, 0.4);
+}
+#score.bump {
+  animation: bump 0.35s;
+}
+@keyframes bump {
+  30% {
+    transform: scale(1.22);
+    color: var(--green);
+  }
+}
+#combo {
+  min-height: 1.5em;
+  margin-bottom: 0.4rem;
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: var(--green);
+}
+#meter {
+  position: relative;
+  height: 1rem;
+  margin: 0.4rem 0 0.25rem;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+#meterFill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #d79f2b, var(--gold));
+  transform-origin: left;
+  transform: scaleX(0);
+}
+#meter.ok #meterFill {
+  background: linear-gradient(90deg, #36b371, var(--green));
+}
+#meter i {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #fff;
+}
+#meterMsg {
+  min-height: 1.4em;
+  font-weight: 600;
+}
+#boardEmpty {
+  padding: 0.6rem 0 0.2rem;
+}
+
+/* ── 右下：鏡頭視窗 ── */
+#cam {
+  right: 1rem;
+  padding: 0.22rem;
+  overflow: hidden;
+  background: #000;
+  text-align: center;
+}
+#cam video {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+#cam canvas {
+  display: block;
+  width: 100%;
+  border-radius: calc(var(--r-md) - 0.22rem) calc(var(--r-md) - 0.22rem) 0 0;
+}
+#cam span {
+  display: block;
+  padding: 0.2rem 0.3rem 0.1rem;
+  font-size: 0.75rem;
+  color: var(--fg-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── 暫停 ── */
+.pause-sub {
+  margin-top: 0.3rem;
+  color: var(--fg-2);
+}
+.pause-actions {
+  display: grid;
+  gap: 0.7rem;
+  margin-top: 1.4rem;
+}
+.pause-hint {
+  margin-top: 1.1rem;
+  font-size: 0.85rem;
+  color: var(--fg-3);
+}
+
+/* ── 結算（節目單上的「今晚的樂評」）── */
+#result {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: min(100% - 2rem, 70rem);
+  max-height: calc(100% - 1.6rem);
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 1.7rem 2.2rem 1.4rem;
+  animation: sheetIn 0.5s var(--ease);
+}
+#result:has(.cols.single) {
+  width: min(100% - 2rem, 46rem);
+}
+@keyframes sheetIn {
+  from {
+    opacity: 0;
+    transform: translateY(1.5rem) scale(0.97);
+  }
+}
+.cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 2.2rem;
+}
+.cols.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.res-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-width: 0;
+}
+.verdict {
+  display: flex;
+  align-items: center;
+  gap: 1.75rem;
+}
+.verdict-rate {
+  flex: none;
+  text-align: center;
+}
+#rate {
+  font-family: var(--font-num);
+  font-size: 6.6rem;
+  font-weight: 700;
+  line-height: 0.95;
+  letter-spacing: -0.02em;
+  font-variant-numeric: lining-nums;
+}
+/* 稱號：蓋在樂評上的印章 */
+.verdict-title {
+  flex: 1;
+  min-width: 0;
+  padding: 0.7rem 1rem 0.8rem;
+  border: 2.5px solid var(--accent);
+  border-radius: 0.5rem;
+  outline: 1px solid var(--accent);
+  outline-offset: -0.4rem;
+  color: var(--accent);
+  text-align: center;
+  rotate: -2deg;
+  animation: stamp 0.5s 0.35s var(--ease) backwards;
+}
+@keyframes stamp {
+  from {
+    opacity: 0;
+    scale: 1.6;
+    rotate: -9deg;
+  }
+}
+#title {
+  font-family: var(--font-display);
+  font-size: 2.5rem;
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: 0.1em;
+  text-indent: 0.1em;
+}
+#titleEn {
+  margin-top: 0.1rem;
+  font-size: 0.95rem;
+  letter-spacing: 0.12em;
+  color: inherit;
+  opacity: 0.85;
+}
+#titleDesc {
+  margin-top: 0.3rem;
+  font-size: 0.98rem;
+  line-height: 1.45;
+  color: var(--fg);
+  text-wrap: balance;
+}
+#comments {
+  display: grid;
+  gap: 0.4rem;
+  text-align: left;
+}
+#comments li {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+  padding: 0.45rem 0.9rem 0.45rem 3.3rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--card);
+  font-size: 1.05rem;
+  line-height: 1.4;
+}
+#comments li::before {
+  /* 樂手小頭像：蛋形＋兩顆眼睛 */
+  content: '';
+  position: absolute;
+  left: 0.8rem;
+  top: 50%;
+  width: 1.7rem;
+  height: 2rem;
+  translate: 0 -50%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 34% 38%, #1a1420 0 0.11rem, #fff 0.12rem 0.24rem, transparent 0.25rem),
+    radial-gradient(circle at 68% 38%, #1a1420 0 0.11rem, #fff 0.12rem 0.24rem, transparent 0.25rem),
+    var(--c, var(--gold));
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
+}
+#comments b {
+  flex: none;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.res-notes {
+  display: grid;
+  gap: 0.15rem;
+}
+.res-notes p:empty {
+  display: none;
+}
+#code {
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  color: var(--fg-3);
+}
+#resultBoard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+  padding-left: 2.2rem;
+  border-left: 1px solid var(--line-strong);
+  text-align: center;
+}
+#finalScore {
+  font-family: var(--font-num);
+  font-size: 4.6rem;
+  font-weight: 700;
+  line-height: 1;
+}
+#nick {
+  margin-bottom: 0.9rem;
+  font-size: 1rem;
+  color: var(--fg-2);
+  text-wrap: balance;
+}
+#nick b {
+  color: var(--accent-fg);
+  font-size: 1.1em;
+}
+#resultBoard .board {
+  margin: 0.4rem 0 0.5rem;
+  font-size: 1rem;
+}
+#resultBoard .note {
+  justify-content: center;
+  font-size: 0.78rem;
+}
+/* 單欄（先導模式）：置中、樂評放大一點 */
+.cols.single .res-main {
+  align-items: stretch;
+  text-align: center;
+}
+.cols.single .verdict {
+  justify-content: center;
+}
+.cols.single .res-notes {
+  justify-items: center;
+}
+.result-actions {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line-strong);
+}
+.countdown {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-left: auto;
+  font-size: 0.9rem;
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+.countdown svg {
+  width: 2.1rem;
+  height: 2.1rem;
+  rotate: -90deg;
+  fill: none;
+  stroke-width: 4;
+}
+.cd-track {
+  stroke: var(--fill-strong);
+}
+.cd-arc {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: calc(1 - var(--p, 1));
+  transition: stroke-dashoffset 0.25s linear;
+}
+.countdown b {
+  font-family: var(--font-num);
+  font-size: 1.3em;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+
+/* ── 工作人員除錯層（維持樸素）── */
+#debug {
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  padding: 10px;
+  border: 1px solid #555;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.86);
+  font-size: 12px;
+  user-select: text;
+}
+#debug pre {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+  font: 11px/1.45 ui-monospace, Menlo, monospace;
+}
+#debug .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+#debug button {
+  padding: 4px 10px;
+  border: 1px solid #777;
+  border-radius: 99px;
+  background: #222;
+  color: var(--cream);
+  font-size: 11px;
+  cursor: pointer;
+}
+#debug button:focus-visible {
+  outline: 2px solid #fff;
+}
+#debug input {
+  padding: 2px 4px;
+  border: 1px solid #555;
+  border-radius: 4px;
+  background: #111;
+  color: var(--cream);
+}
+
+/* ══ 響應式 ══ */
+@media (max-width: 900px) {
+  .tb-sub,
+  #phaseTag {
+    display: none;
+  }
+  .cols {
+    gap: 1.4rem;
+  }
+  #resultBoard {
+    padding-left: 1.4rem;
+  }
+  #rate {
+    font-size: 5rem;
+  }
+  #title {
+    font-size: 1.9rem;
+  }
+}
+@media (max-height: 560px) {
+  #result {
+    padding: 1.1rem 1.5rem 1rem;
+  }
+  #rate {
+    font-size: 4.2rem;
+  }
+  #finalScore {
+    font-size: 3.2rem;
+  }
+  #comments li {
+    font-size: 0.95rem;
+    padding-block: 0.3rem;
+  }
+  #score {
+    font-size: 2.4rem;
+  }
+  .plaque .eyebrow {
+    display: none;
+  }
+}
+/* 直式或很窄：提示文字移到兩個面板上方；結算改單欄 */
+@media (max-aspect-ratio: 1/1), (max-width: 700px) {
+  #hud {
+    left: 1rem;
+    right: 1rem;
+    bottom: calc(var(--camw) * 0.5625 + 13rem);
+  }
+  :root {
+    --camw: min(15rem, 46vw);
+  }
+  .cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #resultBoard {
+    padding: 1.2rem 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--line-strong);
+  }
+  .verdict {
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .verdict-title {
+    align-self: stretch;
+  }
+  .countdown {
+    margin-left: 0;
+    width: 100%;
+  }
+  .plaque {
+    top: 4.2rem;
+    max-width: calc(100% - 2rem);
+  }
+}

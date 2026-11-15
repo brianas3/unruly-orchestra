@@ -1,0 +1,32 @@
+{
+  "title": "小星星（Ah! vous dirai-je, maman）",
+  "key": "D",
+  "bpm": 88,
+  "beatsPerBar": 4,
+  "bars": 12,
+  "chords": [
+    "D",
+    "G",
+    "G",
+    "A",
+    "D",
+    "D",
+    "D",
+    "D",
+    "D",
+    "G",
+    "G",
+    "A"
+  ],
+  "tutorialChord": {
+    "violin": [
+      "F#5"
+    ],
+    "trumpet": [
+      "A4"
+    ],
+    "cello": [
+      "D3"
+    ]
+  }
+}

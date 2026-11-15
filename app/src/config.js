@@ -5,10 +5,10 @@ export const PLAYERS = [
   { id: 'cello', name: '慢慢', inst: '大提琴', zone: 2, color: '#4c9be8', mu: +70, sigma: 10, devSign: -1 },
 ];
 
-export const BUILD = '1.1.0'; // 寫進 summary，跨版本資料才分得開
+export const BUILD = '1.2.0'; // 寫進 summary，跨版本資料才分得開
 
 export const CFG = {
-  scoreBpm: 108, // 樂譜目標速度
+  scoreBpm: 108, // 樂譜目標速度（預設曲《歡樂頌》；其他曲子由 Session 依 songs.js 覆寫在 session.cfg）
   bpmMin: 40,
   bpmMax: 180,
 

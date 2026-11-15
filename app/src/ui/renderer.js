@@ -70,16 +70,48 @@ export class Renderer {
     }
   }
   doFlash(color = GREEN) {
+    if (this.reduceFlash) return;
     this.flash = 1;
     this.flashColor = color;
   }
 
+  // Positions from #stageAnchor (CSS --st-* vars). Falls back to the old 20/50/80 layout.
+  _stageLayout(v) {
+    const { w, h } = this;
+    const s = Math.min(w / 1280, h / 720);
+    const anchor = document.getElementById('stageAnchor');
+    let xs = [0.2 * w, 0.5 * w, 0.8 * w];
+    let ys = [0.43 * h, 0.4 * h, 0.43 * h];
+    let musScale = s * 1.05;
+    let dim = 0;
+    if (v.stageScale) musScale = v.stageScale * s;
+    if (v.stageShift) {
+      xs = xs.map((x) => x + v.stageShift.x * w);
+      ys = ys.map((y) => y + v.stageShift.y * h);
+    }
+    if (anchor) {
+      const r = anchor.getBoundingClientRect();
+      if (r.width > 1 && r.height > 1) {
+        xs = [r.left, r.left + r.width / 2, r.left + r.width];
+        ys = [r.top, r.top - r.height * 0.05, r.top];
+        musScale = r.height / 78;
+      }
+    }
+    const cs = getComputedStyle(document.body);
+    const d = parseFloat(cs.getPropertyValue('--st-dim'));
+    if (Number.isFinite(d)) dim = clamp(d, 0, 1);
+    if (v.dim != null) dim = clamp(v.dim, 0, 1);
+    return { xs, ys, musScale, dim, s };
+  }
+
   /**
-   * @param v {mode, session, phases:{id:beatPos}, hand, tSec, idleT}
+   * @param v {mode, session, phases:{id:beatPos}, hand, tSec, ui, stageShift, stageScale, dim}
    */
   draw(v) {
     const { ctx, w, h } = this;
-    const s = Math.min(w / 1280, h / 720);
+    const layout = this._stageLayout(v);
+    const { xs, ys, musScale, dim, s } = layout;
+    this.reduceFlash = !!(v.ui && v.ui.reduceFlash);
     // 背景：舞台
     const g = ctx.createLinearGradient(0, 0, 0, h);
     g.addColorStop(0, '#0d1020');
@@ -107,18 +139,18 @@ export class Renderer {
     const dt = clamp(v.tSec - this.lastT, 0, 0.1);
     this.lastT = v.tSec;
     const ch = sess ? sess.challenge : null;
-    const hasHand = !!(v.hand && v.hand.present) && (v.mode === 'idle' || v.mode === 'session');
+    const inPlay = v.mode === 'idle' || v.mode === 'session' || v.mode === 'paused';
+    const lobbyish = v.mode === 'boot' || v.mode === 'lobby';
+    const hasHand = !!(v.hand && v.hand.present) && inPlay;
     this.cursorXY = hasHand && rich ? { x: clamp(v.hand.x, 0, 1) * w, y: clamp(v.hand.y, 0, 1) * h } : null;
-    const xs = [0.2, 0.5, 0.8];
-    const ys = [0.43, 0.4, 0.43]; // 往上挪一點，讓出下方給放大的鏡頭視窗
     // 手所在的那一區：地板打亮（還沒停滿 0.3 秒也先亮，讓選區有立即回饋）
-    if (rich && sess && hasHand) {
+    if (rich && sess && hasHand && v.mode !== 'paused') {
       const zi = clamp(Math.floor(v.hand.wristX * 3), 0, 2);
       ctx.fillStyle = zi === sess.focus ? 'rgba(255,240,200,0.09)' : 'rgba(255,240,200,0.04)';
       ctx.fillRect((zi * w) / 3, h * 0.63, w / 3, h * 0.37);
     }
     // 三區分隔提示（選聲部用）
-    if (!rich && sess && v.hand && v.hand.present) {
+    if (!rich && sess && v.hand && v.hand.present && inPlay) {
       const hx = v.hand.wristX * w;
       ctx.fillStyle = 'rgba(255,255,255,0.5)';
       ctx.beginPath();
@@ -130,38 +162,47 @@ export class Renderer {
 
     PLAYERS.forEach((def, i) => {
       const p = sess ? sess.players[i] : null;
-      const x = xs[i] * w;
-      const y = ys[i] * h;
+      const x = xs[i];
+      const y = ys[i];
       const focused = !!sess && sess.focus === def.zone;
+      const playing = lobbyish ? !!(v.phases && v.phases[def.id]) : !!sess && sess.playing;
       const st = {
         r: p ? p.r : 0,
         c: p ? p.c : 0.5,
         mood: p ? p.mood : 'sleepy',
         rebelling: p ? p.rebelling : false,
         correcting: p ? p.correcting : false,
-        focused,
+        focused: lobbyish ? false : focused,
         phase: v.phases ? v.phases[def.id] : 0,
-        playing: !!sess && sess.playing,
+        playing,
         stray: this.stray.id === def.id && v.tSec < this.stray.until,
-        showBar: !!sess && sess.phase !== 'tutorial1',
-        bubble: sess && sess.bubble && sess.bubble.player === def.id ? sess.bubble : null,
-        hint: p && p.rebelling && !p.correcting && ch && sess.t - ch.onsetT > CFG.hintAfter,
-        // 5 秒管控視窗還剩多少（從叛亂真正開始才起算；練習不倒數）
-        window: rich && p && p.rebelling && ch && ch.player === def.id && !ch.practice ? clamp(1 - (sess.t - ch.onsetT) / CFG.tameWindow, 0, 1) : null,
-        tutTarget: rich && !!sess && sess.tutTarget === def.zone,
+        showBar: !!sess && sess.phase !== 'tutorial1' && !lobbyish,
+        bubble: !lobbyish && sess && sess.bubble && sess.bubble.player === def.id ? sess.bubble : null,
+        hint: !lobbyish && p && p.rebelling && !p.correcting && ch && sess.t - ch.onsetT > CFG.hintAfter,
+        window: !lobbyish && rich && p && p.rebelling && ch && ch.player === def.id && !ch.practice ? clamp(1 - (sess.t - ch.onsetT) / CFG.tameWindow, 0, 1) : null,
+        tutTarget: !lobbyish && rich && !!sess && sess.tutTarget === def.zone,
         t: v.tSec + i * 1.7,
       };
-      this.pos[def.id] = { x, y, R: 78 * s * 1.05 };
-      this.musician(def, x, y, s * 1.05, st);
+      this.pos[def.id] = { x, y, R: 78 * musScale };
+      this.musician(def, x, y, musScale, st);
     });
 
-    if (sess && sess.phase !== 'result') this.ring(w - 96 * s, 76 * s, 46 * s, sess, s);
+    // Dim overlay for compact lobby sheets
+    if (dim > 0.01) {
+      ctx.fillStyle = `rgba(5,6,13,${0.55 * dim})`;
+      ctx.fillRect(0, 0, w, h);
+    }
 
-    if (rich) {
+    if (sess && sess.phase !== 'result' && !lobbyish && v.mode !== 'result') {
+      // Keep BPM ring clear of the top bar
+      this.ring(w - 96 * s, 110 * s, 42 * s, sess, s);
+    }
+
+    if (rich && !lobbyish) {
       // 教學 ①：示範手上下揮＋已揮幾下
-      if (sess && sess.phase === 'tutorial1') this.tutorialBeat(w / 2, h * 0.15, s, sess, v.tSec);
+      if (sess && sess.phase === 'tutorial1') this.tutorialBeat(w / 2, h * 0.18, s, sess, v.tSec);
       // 「有沒有在管」：選對人但還沒達標＝黃色虛線；達標＝綠色光束流向樂手
-      if (ch && this.cursorXY) {
+      if (ch && this.cursorXY && v.mode !== 'paused') {
         const p = sess.player(ch.player);
         const at = this.pos[ch.player];
         if (sess.focus === p.zone) {
@@ -179,7 +220,7 @@ export class Renderer {
           ctx.restore();
         }
         // 還沒被管住：畫面邊緣紅色呼吸
-        if (!p.correcting) {
+        if (!p.correcting && !this.reduceFlash) {
           ctx.globalAlpha = 0.3 + 0.14 * Math.sin(v.tSec * 7);
           ctx.fillStyle = this.vig;
           ctx.fillRect(0, 0, w, h);
@@ -187,19 +228,19 @@ export class Renderer {
         }
       }
       this.particles(dt, s);
-      if (this.cursorXY) this.cursor(this.cursorXY.x, this.cursorXY.y, s, ui, v.tSec, !!ch && sess.player(ch.player).correcting);
+      if (this.cursorXY && v.mode !== 'paused') this.cursor(this.cursorXY.x, this.cursorXY.y, s, ui, v.tSec, !!ch && sess.player(ch.player).correcting);
       else this.trail.length = 0;
     }
     this.cpulse *= 0.85;
 
     // 閃光
-    if (this.flash > 0.01) {
+    if (this.flash > 0.01 && !this.reduceFlash) {
       ctx.fillStyle = this.flashColor;
       ctx.globalAlpha = this.flash * 0.35;
       ctx.fillRect(0, 0, w, h);
       ctx.globalAlpha = 1;
       this.flash *= 0.9;
-    }
+    } else if (this.reduceFlash) this.flash = 0;
     this.pulse *= 0.88;
   }
 

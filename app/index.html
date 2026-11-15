@@ -1,44 +1,494 @@
 <!doctype html>
+<!--
+  ════════════════════════════════════════════════════════════════════════════
+  管不住的樂團 — UI 合約（設計 ↔ 前端）　樣式：src/style.css → src/styles/*.css
+  ════════════════════════════════════════════════════════════════════════════
+  1) 全域狀態（都掛在 <body>）
+     data-mode    = boot | lobby | idle | session | paused | result
+                    boot/lobby → 顯示 #lobby；idle → #standby＋#hud＋#side＋#cam；
+                    session → #topbar＋HUD；paused → 再加 #pause；result → #result 的按鈕列與倒數。
+                    （舊版 main.js 不改 data-mode、只切 .hidden 也能完整跑完。）
+     data-input   = camera | mouse      輸入方式圖示／文案（#inputChip、待機圖示）
+     data-curtain = open | closed       紅布幕轉場：設 closed → 等 #curtain 的 transitionend（約 0.6s）→ 換 mode → 設 open
+     data-flash   = reduced             減少閃爍（DOM 動畫）；畫布端請傳 ui.reduceFlash = true
+  2) 大廳畫面  <section class="screen" data-screen="title|menu|songs|board|settings|howto">
+     一次只給一個 .active（進出場動畫全由 .active 觸發）。title 就是 #boot（.hidden 仍有效）。
+     導覽：[data-nav="menu|songs|board|settings|howto"]；動作：[data-action="start|tutorial"]。
+     舞台上的樂手位置由 CSS 變數 --stage-cx/-cy/-spread/-scale/-dim 依畫面自動決定（renderer 會讀），JS 不用管。
+  3) 要填的 id
+     標題   #boot(.is-loading) #startBtn #mouseBtn #bootBar(--p 0–1；移除 .indeterminate 才是定量) #bootMsg #bootErr
+     主選單 #menuStartBtn #menuSong #menuSongMeta #inputChipText #versionMenu
+     選曲   #songList ← #tplSong；#songPicked #songConfirmBtn
+     排行榜 #lbTabs ← #tplTab；#lbList ← #tplRank；#lbEmpty(.hidden)；#lbCount
+     設定   #volMaster #volMusic #volSfx（range 0–100，另設 style --p = value/100；左右 [data-step="-5|5"][data-for=id]）
+            #optClick #optFlash #optFullscreen（checkbox.toggle）；radio name=difficulty(1|2|3) / input(camera|mouse) / tutorial(full|short)
+            #clearBoardBtn #version
+     場內   #topbar：#songTitle #songSub #phaseTag #progress(--p 0–1, aria-valuenow) #progressTime #pauseBtn
+     待機   #standby：#standbyBackBtn #standbySong #standbySongMeta（行動呼籲仍是 #prompt / #sub）
+     暫停   #pause：#resumeBtn #restartBtn #quitBtn
+     結算   原有 id 全部保留；新增 #againBtn #resultSongsBtn #resultLobbyBtn #autoReturn(--p 剩餘比例 1→0) #autoReturnSec
+            #result .cols.single = 單欄（先導模式，無分數／排行榜）
+     共用   #confirm(.open, data-tone="danger")：#confirmTitle #confirmText #confirmOk #confirmCancel
+            #toasts ← #tplToast（data-tone="ok|warn|err"；移除前加 .leaving 0.25s）
+            #handCursor(.on / .dwelling / .done；style --x --y 為 px、--dwell 0–1)
+  4) 樣板欄位：用 [data-f="…"] 找節點填 textContent
+     #tplSong  no,title,titleEn,composer,bpm,length,difficultyLabel,best；.pips[data-level=1|2|3]；
+               卡片 .song-card(.selected)；.song-pick[aria-checked]；.song-preview(.playing, aria-pressed)
+     #tplTab   button.tab(.selected, aria-selected) 內 [data-f=label]
+     #tplRank  li.lb-row(.me, .is-mouse)[data-rank=1..10]：rank,name,title,rate,score；分隔列用 <li class="lb-gap">⋯</li>
+     舊版三欄列（.board li > span×3）仍支援，供 #boardList / #resultList 使用。
+  5) 元件狀態 class
+     .btn(.btn-primary|.btn-ghost|.btn-quiet|.btn-danger)(.btn-sm|.btn-lg|.btn-xl)  :disabled  .selected  .is-busy
+     .icon-btn   .seg(radio+label)   .toggle   .slider   .tabs>.tab.selected   .card   .chip
+     .dwell = 可用手勢停留選取的目標：停留中加 .dwell-on 並設 style --dwell 0–1；完成瞬間加 .dwell-done（0.3s）
+  6) Renderer 新增（全為可選）：v.mode 多了 'lobby'｜'paused'；v.stageShift {x,y}（畫面比例）、v.stageScale、v.dim（0–1）
+     可覆寫 CSS 變數；v.ui.reduceFlash；BPM 目標讀 sess.cfg.scoreBpm。
+  ════════════════════════════════════════════════════════════════════════════
+-->
 <html lang="zh-Hant">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0d1020" />
     <title>管不住的樂團｜Unruly Orchestra</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E🎻%3C/text%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%230d1020%27/%3E%3Cellipse cx=%2732%27 cy=%2736%27 rx=%2719%27 ry=%2723%27 fill=%27%23f2c14e%27/%3E%3Ccircle cx=%2725%27 cy=%2730%27 r=%274.5%27 fill=%27%23fff%27/%3E%3Ccircle cx=%2739%27 cy=%2730%27 r=%274.5%27 fill=%27%23fff%27/%3E%3Ccircle cx=%2726%27 cy=%2731%27 r=%272.2%27 fill=%27%231a1420%27/%3E%3Ccircle cx=%2740%27 cy=%2731%27 r=%272.2%27 fill=%27%231a1420%27/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
-  <body>
+  <body data-mode="boot" data-input="camera" data-curtain="open">
+    <!-- 圖示：全部內嵌，離線可用 -->
+    <svg class="sprite" aria-hidden="true" focusable="false">
+      <defs>
+        <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8.5a2 2 0 0 1 2-2h2.3l1.4-2.2h6.6l1.4 2.2H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><circle cx="12" cy="12.6" r="3.4" /></symbol>
+        <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6.5" y="3" width="11" height="18" rx="5.5" /><path d="M12 7v3.5" /></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6L19.5 12z" fill="currentColor" /></symbol>
+        <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5" fill="currentColor" /></symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3" /></symbol>
+        <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5" /></symbol>
+        <symbol id="i-next" viewBox="0 0 24 24"><path d="M9.5 5.5 16 12l-6.5 6.5" /></symbol>
+        <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 17.5V6l10-2v11.5" /><circle cx="6.6" cy="17.5" r="2.4" /><circle cx="16.6" cy="15.5" r="2.4" /></symbol>
+        <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v5.5a4 4 0 0 1-8 0z" /><path d="M8 5.5H4.8c0 2.6 1.4 4.3 3.6 4.6M16 5.5h3.2c0 2.6-1.4 4.3-3.6 4.6M12 13.5V17M8.5 20h7M9.5 17h5" /></symbol>
+        <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><circle cx="16" cy="7" r="2.6" /><circle cx="8" cy="17" r="2.6" /></symbol>
+        <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.6C10 5.1 7 4.6 4 5v13c3-.4 6 .1 8 1.6 2-1.5 5-2 8-1.6V5c-3-.4-6 .1-8 1.6zM12 6.6v13" /></symbol>
+        <symbol id="i-cap" viewBox="0 0 24 24"><path d="M2.5 9.5 12 5l9.5 4.5L12 14z" /><path d="M6.5 11.6V16c1.5 1.4 3.5 2 5.5 2s4-.6 5.5-2v-4.4M21.5 9.5V15" /></symbol>
+        <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8.5 12.5V6a1.5 1.5 0 0 1 3 0v5M11.5 6V4.5a1.5 1.5 0 0 1 3 0V11M14.5 6.5a1.5 1.5 0 0 1 3 0V11M17.5 9a1.5 1.5 0 0 1 3 0v5.5c0 3.6-2.7 6-6.3 6-2.7 0-4.3-1-5.6-2.9L5 13.6a1.6 1.6 0 0 1 2.6-1.8l.9 1.2" /></symbol>
+        <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></symbol>
+        <symbol id="i-restart" viewBox="0 0 24 24"><path d="M4.5 12.5a7.5 7.5 0 1 0 2.4-6" /><path d="M4.5 3.5v4.5H9" /></symbol>
+        <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 11.5 12 4l8.5 7.5" /><path d="M6 10v9.5h12V10" /></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></symbol>
+        <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" /></symbol>
+        <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.6 7 9 4.1-1.4 7-4.7 7-9V6z" /><path d="m9 12 2.2 2.2L15 10.4" /></symbol>
+        <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12" /></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M6 12h12M12 6v12" /></symbol>
+        <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z" /><path d="M12 10v4.5M12 17.2v.2" /></symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></symbol>
+        <symbol id="i-metro" viewBox="0 0 24 24"><path d="M8.5 4h7l3 16h-13z" /><path d="M12 16 17.5 6M7.2 14.5h9.6" /></symbol>
+        <!-- 三位樂手（玩法說明用；舞台上的本尊由 canvas 畫） -->
+        <symbol id="m-body" viewBox="0 0 100 120">
+          <ellipse cx="50" cy="66" rx="40" ry="50" fill="currentColor" />
+          <ellipse cx="36" cy="54" rx="11" ry="20" fill="#fff" opacity=".16" transform="rotate(-16 36 54)" />
+        </symbol>
+        <symbol id="m-violin" viewBox="0 0 100 120">
+          <use href="#m-body" />
+          <g fill="#fff"><ellipse cx="37" cy="46" rx="6.5" ry="7.5" /><ellipse cx="63" cy="46" rx="6.5" ry="7.5" /></g>
+          <g fill="#1a1420"><circle cx="38.5" cy="47" r="3.4" /><circle cx="64.5" cy="47" r="3.4" /></g>
+          <path d="M27 33l15 6M73 33l-15 6" stroke="#1a1420" stroke-width="3.2" stroke-linecap="round" fill="none" />
+          <ellipse cx="50" cy="62" rx="4.5" ry="5" fill="none" stroke="#1a1420" stroke-width="3" />
+          <g transform="rotate(-40 50 88)"><rect x="48" y="52" width="4" height="26" rx="1" fill="#2b1608" /><ellipse cx="50" cy="82" rx="10" ry="10.5" fill="#b5651d" stroke="#3d1f0a" stroke-width="1.6" /><ellipse cx="50" cy="96" rx="12.5" ry="12" fill="#b5651d" stroke="#3d1f0a" stroke-width="1.6" /></g>
+          <path d="M26 100 76 74" stroke="#f4e3c0" stroke-width="2.6" stroke-linecap="round" />
+        </symbol>
+        <symbol id="m-trumpet" viewBox="0 0 100 120">
+          <use href="#m-body" />
+          <path d="M26 39h20v9H26zM54 39h20v9H54zM46 42h8" fill="#1a1420" stroke="#1a1420" stroke-width="2.6" stroke-linejoin="round" />
+          <path d="M43 60q7 6 14 0" stroke="#1a1420" stroke-width="3" stroke-linecap="round" fill="none" />
+          <g transform="rotate(-12 50 86)"><rect x="20" y="82" width="52" height="8" rx="4" fill="#ffd866" stroke="#7a5a00" stroke-width="1.6" /><path d="M68 82 92 71v30L68 90z" fill="#ffd866" stroke="#7a5a00" stroke-width="1.6" stroke-linejoin="round" /><path d="M36 82v-7M45 82v-7M54 82v-7" stroke="#ffd866" stroke-width="4.5" stroke-linecap="round" /></g>
+        </symbol>
+        <symbol id="m-cello" viewBox="0 0 100 120">
+          <use href="#m-body" />
+          <path d="M31 46q6 6 12 0M57 46q6 6 12 0" stroke="#1a1420" stroke-width="3" stroke-linecap="round" fill="none" />
+          <ellipse cx="50" cy="59" rx="3.5" ry="2.6" fill="none" stroke="#1a1420" stroke-width="2.6" />
+          <g transform="rotate(5 50 90)"><rect x="48" y="50" width="4" height="30" rx="1" fill="#2b1608" /><ellipse cx="50" cy="82" rx="12.5" ry="13" fill="#8a4b22" stroke="#3d1f0a" stroke-width="1.6" /><ellipse cx="50" cy="100" rx="15.5" ry="15" fill="#8a4b22" stroke="#3d1f0a" stroke-width="1.6" /></g>
+          <path d="M18 92l64-4" stroke="#f4e3c0" stroke-width="2.6" stroke-linecap="round" />
+          <path d="M80 26h9l-9 10h9" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity=".8" />
+        </symbol>
+      </defs>
+    </svg>
+
     <canvas id="stage"></canvas>
+    <!-- Invisible stage anchor: CSS vars place the trio; renderer reads getBoundingClientRect() -->
+    <div id="stageAnchor" aria-hidden="true"></div>
+
+    <!-- ═══ 場內 HUD ═══ -->
+    <header id="topbar" aria-label="演出進度">
+      <button id="pauseBtn" class="icon-btn" type="button" aria-label="暫停（Esc）" title="暫停（Esc）">
+        <svg class="ico"><use href="#i-pause" /></svg>
+      </button>
+      <div class="tb-song">
+        <svg class="ico"><use href="#i-note" /></svg>
+        <span id="songTitle">小星星變奏曲</span>
+        <span id="songSub" class="tb-sub"></span>
+      </div>
+      <span id="phaseTag" class="chip"></span>
+      <div id="progress" class="progress tb-progress" role="progressbar" aria-label="演出進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="--p: 0">
+        <i></i>
+      </div>
+      <span id="progressTime" class="tb-time"></span>
+    </header>
 
     <div id="hud">
+      <div id="cta" aria-hidden="true">
+        <svg class="ico cta-cam"><use href="#i-hand" /></svg>
+        <svg class="ico cta-mouse"><use href="#i-mouse" /></svg>
+      </div>
       <div id="banner" class="hidden"></div>
       <div id="prompt"></div>
       <div id="sub"></div>
       <div id="dots" class="hidden"></div>
     </div>
 
-    <section id="boot" class="panel">
-      <h1>管不住的樂團</h1>
-      <p class="en">Unruly Orchestra</p>
-      <p class="lead">不是樂團跟著你，而是你得用雙手管住一群有脾氣的 AI 樂手。</p>
-      <button id="startBtn">開始（需要鏡頭與聲音）</button>
-      <button id="mouseBtn" class="ghost">沒有鏡頭？用滑鼠試玩</button>
-      <p id="bootMsg" class="small"></p>
-      <p class="small">📷 鏡頭畫面只在這台電腦上即時處理，不錄影、不存檔、不上傳。</p>
-    </section>
+    <!-- 待機：等玩家舉手／移入滑鼠 -->
+    <div id="standby">
+      <button id="standbyBackBtn" class="btn btn-ghost dwell" type="button" data-nav="menu">
+        <svg class="ico"><use href="#i-back" /></svg><span>回大廳</span>
+      </button>
+      <div class="plaque">
+        <p class="eyebrow">即將演出 <span lang="en">Up next</span></p>
+        <p id="standbySong" class="plaque-title">小星星變奏曲</p>
+        <p id="standbySongMeta" class="plaque-meta"></p>
+      </div>
+    </div>
 
-    <section id="result" class="panel hidden">
+    <!-- ═══ 大廳 ═══ -->
+    <main id="lobby">
+      <!-- 標題畫面（＝ #boot） -->
+      <section id="boot" class="screen active" data-screen="title" aria-labelledby="wordmark">
+        <div class="title-top">
+          <div class="marquee">
+            <h1 id="wordmark" class="wordmark" aria-label="管不住的樂團"><span>管</span><span class="w-a">不</span><span class="w-b">住</span><span class="w-c">的</span><span>樂</span><span>團</span></h1>
+            <p class="wordmark-en" lang="en">Unruly Orchestra</p>
+          </div>
+        </div>
+        <div class="title-apron">
+          <p class="lead">不是樂團跟著你——是你得用雙手，管住一群有脾氣的 AI 樂手。</p>
+          <div class="title-actions">
+            <button id="startBtn" class="btn btn-primary btn-xl dwell" type="button">
+              <svg class="ico"><use href="#i-camera" /></svg>
+              <span class="btn-stack"><b>用鏡頭指揮</b><small>推薦 · 需要鏡頭與聲音</small></span>
+            </button>
+            <button id="mouseBtn" class="btn btn-ghost btn-xl dwell" type="button">
+              <svg class="ico"><use href="#i-mouse" /></svg>
+              <span class="btn-stack"><b>用滑鼠試玩</b><small>沒有鏡頭也能玩</small></span>
+            </button>
+          </div>
+          <div class="boot-status">
+            <div id="bootBar" class="progress indeterminate" role="progressbar" aria-label="載入進度" style="--p: 0"><i></i></div>
+            <p id="bootMsg" class="status" role="status" aria-live="polite"></p>
+            <p id="bootErr" class="error" role="alert"></p>
+          </div>
+          <p class="privacy"><svg class="ico"><use href="#i-shield" /></svg>鏡頭畫面只在這台電腦上即時處理，不錄影、不存檔、不上傳。</p>
+        </div>
+      </section>
+
+      <!-- 主選單 -->
+      <section class="screen" data-screen="menu" aria-labelledby="menuH">
+        <div class="menu-col">
+          <header class="menu-brand">
+            <p class="eyebrow" lang="en">Tonight · Unruly Orchestra</p>
+            <h2 id="menuH" class="wordmark wordmark-sm" aria-label="管不住的樂團"><span>管</span><span class="w-a">不</span><span class="w-b">住</span><span class="w-c">的</span><span>樂</span><span>團</span></h2>
+          </header>
+          <nav class="menu-list" aria-label="主選單">
+            <button id="menuStartBtn" class="btn btn-primary menu-start dwell" type="button" data-action="start">
+              <span class="menu-start-ico"><svg class="ico"><use href="#i-play" /></svg></span>
+              <span class="btn-stack">
+                <b>開始演出</b>
+                <small><span id="menuSong">小星星變奏曲</span><span id="menuSongMeta" class="menu-song-meta"></span></small>
+              </span>
+            </button>
+            <button class="menu-tile dwell" type="button" data-nav="songs">
+              <svg class="ico"><use href="#i-note" /></svg><span><b>選擇曲目</b><small lang="en">Programme</small></span>
+            </button>
+            <button class="menu-tile dwell" type="button" data-action="tutorial">
+              <svg class="ico"><use href="#i-cap" /></svg><span><b>新手教學</b><small lang="en">Rehearsal</small></span>
+            </button>
+            <button class="menu-tile dwell" type="button" data-nav="board">
+              <svg class="ico"><use href="#i-trophy" /></svg><span><b>排行榜</b><small lang="en">Leaderboard</small></span>
+            </button>
+            <button class="menu-tile dwell" type="button" data-nav="howto">
+              <svg class="ico"><use href="#i-book" /></svg><span><b>玩法說明</b><small lang="en">How to play</small></span>
+            </button>
+            <button class="menu-tile dwell" type="button" data-nav="settings">
+              <svg class="ico"><use href="#i-sliders" /></svg><span><b>設定</b><small lang="en">Settings</small></span>
+            </button>
+            <div id="inputChip" class="menu-status" role="status">
+              <svg class="ico in-cam"><use href="#i-camera" /></svg><svg class="ico in-mouse"><use href="#i-mouse" /></svg>
+              <span><small>目前輸入</small><b id="inputChipText"><span class="in-cam">鏡頭模式</span><span class="in-mouse">滑鼠模式</span></b></span>
+            </div>
+          </nav>
+          <p id="versionMenu" class="menu-foot"></p>
+        </div>
+      </section>
+
+      <!-- 選擇曲目 -->
+      <section class="screen" data-screen="songs" aria-labelledby="songsH">
+        <div class="sheet">
+          <header class="sheet-head">
+            <button class="btn btn-quiet dwell" type="button" data-nav="menu"><svg class="ico"><use href="#i-back" /></svg><span>返回</span></button>
+            <div class="sheet-title">
+              <p class="eyebrow" lang="en">Programme</p>
+              <h2 id="songsH">選擇曲目</h2>
+            </div>
+            <p class="sheet-aside">今晚想讓他們演哪一首？</p>
+          </header>
+          <div class="sheet-body">
+            <div id="songList" class="song-grid" role="radiogroup" aria-labelledby="songsH"></div>
+          </div>
+          <footer class="sheet-foot">
+            <p class="picked">已選 <b id="songPicked">—</b></p>
+            <button id="songConfirmBtn" class="btn btn-primary btn-lg dwell" type="button"><svg class="ico"><use href="#i-check" /></svg><span>就演這首</span></button>
+          </footer>
+        </div>
+      </section>
+
+      <!-- 排行榜 -->
+      <section class="screen" data-screen="board" aria-labelledby="boardH">
+        <div class="sheet">
+          <header class="sheet-head">
+            <button class="btn btn-quiet dwell" type="button" data-nav="menu"><svg class="ico"><use href="#i-back" /></svg><span>返回</span></button>
+            <div class="sheet-title">
+              <p class="eyebrow" lang="en">Today's Leaderboard</p>
+              <h2 id="boardH">今日排行榜</h2>
+            </div>
+            <p id="lbCount" class="sheet-aside"></p>
+          </header>
+          <div id="lbTabs" class="tabs" role="tablist" aria-label="曲目"></div>
+          <div class="sheet-body">
+            <div class="lb-head" aria-hidden="true"><span>名次</span><span>指揮代號</span><span>稱號</span><span>管控率</span><span>分數</span></div>
+            <ol id="lbList" class="lb-list"></ol>
+            <div id="lbEmpty" class="empty hidden">
+              <svg class="empty-art" viewBox="0 0 100 120" style="color: var(--m-cello)"><use href="#m-cello" /></svg>
+              <p class="empty-title">這首曲子今天還沒有人上榜</p>
+              <p>樂手們都睡著了——你來當第一位指揮。</p>
+              <button class="btn btn-primary dwell" type="button" data-action="start"><svg class="ico"><use href="#i-play" /></svg><span>開始演出</span></button>
+            </div>
+          </div>
+          <footer class="sheet-foot">
+            <p class="note"><svg class="ico"><use href="#i-shield" /></svg>代號由系統隨機產生，只留在這台電腦、隔天清空。<span class="note-mouse"><svg class="ico"><use href="#i-mouse" /></svg>＝滑鼠模式</span></p>
+          </footer>
+        </div>
+      </section>
+
+      <!-- 設定 -->
+      <section class="screen" data-screen="settings" aria-labelledby="settingsH">
+        <div class="sheet">
+          <header class="sheet-head">
+            <button class="btn btn-quiet dwell" type="button" data-nav="menu"><svg class="ico"><use href="#i-back" /></svg><span>返回</span></button>
+            <div class="sheet-title">
+              <p class="eyebrow" lang="en">Settings</p>
+              <h2 id="settingsH">設定</h2>
+            </div>
+            <p class="sheet-aside">變更會立即生效</p>
+          </header>
+          <div class="sheet-body">
+            <div class="set-grid">
+              <fieldset class="card set-group">
+                <legend>聲音 <span lang="en">Sound</span></legend>
+                <div class="set-row slider-row">
+                  <label for="volMaster">主音量</label>
+                  <button class="icon-btn icon-btn-sm dwell" type="button" data-step="-5" data-for="volMaster" aria-label="主音量調小"><svg class="ico"><use href="#i-minus" /></svg></button>
+                  <input id="volMaster" class="slider" type="range" min="0" max="100" step="5" value="80" style="--p: 0.8" />
+                  <button class="icon-btn icon-btn-sm dwell" type="button" data-step="5" data-for="volMaster" aria-label="主音量調大"><svg class="ico"><use href="#i-plus" /></svg></button>
+                  <output for="volMaster">80</output>
+                </div>
+                <div class="set-row slider-row">
+                  <label for="volMusic">樂團</label>
+                  <button class="icon-btn icon-btn-sm dwell" type="button" data-step="-5" data-for="volMusic" aria-label="樂團音量調小"><svg class="ico"><use href="#i-minus" /></svg></button>
+                  <input id="volMusic" class="slider" type="range" min="0" max="100" step="5" value="80" style="--p: 0.8" />
+                  <button class="icon-btn icon-btn-sm dwell" type="button" data-step="5" data-for="volMusic" aria-label="樂團音量調大"><svg class="ico"><use href="#i-plus" /></svg></button>
+                  <output for="volMusic">80</output>
+                </div>
+                <div class="set-row slider-row">
+                  <label for="volSfx">音效</label>
+                  <button class="icon-btn icon-btn-sm dwell" type="button" data-step="-5" data-for="volSfx" aria-label="音效音量調小"><svg class="ico"><use href="#i-minus" /></svg></button>
+                  <input id="volSfx" class="slider" type="range" min="0" max="100" step="5" value="70" style="--p: 0.7" />
+                  <button class="icon-btn icon-btn-sm dwell" type="button" data-step="5" data-for="volSfx" aria-label="音效音量調大"><svg class="ico"><use href="#i-plus" /></svg></button>
+                  <output for="volSfx">70</output>
+                </div>
+                <label class="set-row toggle-row dwell">
+                  <span class="set-label">拍點提示音<small>每次偵測到你的拍子時輕響一聲</small></span>
+                  <input id="optClick" class="toggle" type="checkbox" role="switch" checked />
+                </label>
+              </fieldset>
+
+              <fieldset class="card set-group">
+                <legend>演出 <span lang="en">Performance</span></legend>
+                <div class="set-row">
+                  <span class="set-label" id="lblDiff">難度</span>
+                  <div class="seg" role="radiogroup" aria-labelledby="lblDiff">
+                    <input type="radio" name="difficulty" id="diff1" value="1" /><label class="dwell" for="diff1">輕鬆</label>
+                    <input type="radio" name="difficulty" id="diff2" value="2" checked /><label class="dwell" for="diff2">標準</label>
+                    <input type="radio" name="difficulty" id="diff3" value="3" /><label class="dwell" for="diff3">困難</label>
+                  </div>
+                </div>
+                <div class="set-row">
+                  <span class="set-label" id="lblInput">輸入方式</span>
+                  <div class="seg" role="radiogroup" aria-labelledby="lblInput">
+                    <input type="radio" name="input" id="inCam" value="camera" checked /><label class="dwell" for="inCam"><svg class="ico"><use href="#i-camera" /></svg>鏡頭</label>
+                    <input type="radio" name="input" id="inMouse" value="mouse" /><label class="dwell" for="inMouse"><svg class="ico"><use href="#i-mouse" /></svg>滑鼠</label>
+                  </div>
+                </div>
+                <div class="set-row">
+                  <span class="set-label" id="lblTut">開場教學</span>
+                  <div class="seg" role="radiogroup" aria-labelledby="lblTut">
+                    <input type="radio" name="tutorial" id="tutFull" value="full" checked /><label class="dwell" for="tutFull">完整</label>
+                    <input type="radio" name="tutorial" id="tutShort" value="short" /><label class="dwell" for="tutShort">精簡</label>
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset class="card set-group">
+                <legend>畫面 <span lang="en">Display</span></legend>
+                <label class="set-row toggle-row dwell">
+                  <span class="set-label">減少閃爍效果<small>關掉全畫面閃光與紅色呼吸邊框</small></span>
+                  <input id="optFlash" class="toggle" type="checkbox" role="switch" />
+                </label>
+                <label class="set-row toggle-row dwell">
+                  <span class="set-label">全螢幕<small>快捷鍵 F</small></span>
+                  <input id="optFullscreen" class="toggle" type="checkbox" role="switch" />
+                </label>
+              </fieldset>
+
+              <fieldset class="card set-group">
+                <legend>資料 <span lang="en">Data</span></legend>
+                <div class="set-row">
+                  <span class="set-label">今日排行榜<small>只存在這台電腦，隔天自動清空</small></span>
+                  <button id="clearBoardBtn" class="btn btn-danger btn-sm dwell" type="button"><svg class="ico"><use href="#i-trash" /></svg><span>清除</span></button>
+                </div>
+                <p id="version" class="set-version"></p>
+              </fieldset>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 玩法說明 -->
+      <section class="screen" data-screen="howto" aria-labelledby="howtoH">
+        <div class="sheet">
+          <header class="sheet-head">
+            <button class="btn btn-quiet dwell" type="button" data-nav="menu"><svg class="ico"><use href="#i-back" /></svg><span>返回</span></button>
+            <div class="sheet-title">
+              <p class="eyebrow" lang="en">How to play</p>
+              <h2 id="howtoH">玩法說明</h2>
+            </div>
+            <p class="sheet-aside">三十秒看完，就能上台</p>
+          </header>
+          <div class="sheet-body">
+            <div class="how-grid">
+              <article class="how-step">
+                <div class="how-art">
+                  <svg viewBox="0 0 160 96" role="img" aria-label="手上下揮動">
+                    <path d="M56 14v68" class="a-guide" />
+                    <path d="m50 22 6-8 6 8M50 74l6 8 6-8" class="a-arrow" />
+                    <g class="a-hand"><circle cx="92" cy="48" r="17" class="a-ring" /><use href="#i-hand" x="78" y="34" width="28" height="28" class="a-ico" /></g>
+                    <g class="a-beat"><circle cx="92" cy="80" r="5" /><circle cx="92" cy="80" r="11" class="a-wave" /></g>
+                  </svg>
+                </div>
+                <h3><i>1</i>上下揮手＝打拍子</h3>
+                <p>像指揮一樣穩穩地揮。揮快樂團就快，揮慢就慢。</p>
+              </article>
+              <article class="how-step">
+                <div class="how-art">
+                  <svg viewBox="0 0 160 96" role="img" aria-label="手移到左、中、右選擇樂手">
+                    <rect x="6" y="10" width="148" height="78" rx="8" class="a-frame" />
+                    <rect x="6" y="10" width="49.3" height="78" rx="8" class="a-zone" />
+                    <path d="M55.3 10v78M104.7 10v78" class="a-guide" />
+                    <use href="#m-body" x="17" y="34" width="28" height="34" style="color: var(--m-violin)" />
+                    <use href="#m-body" x="66" y="34" width="28" height="34" style="color: var(--m-trumpet)" />
+                    <use href="#m-body" x="115" y="34" width="28" height="34" style="color: var(--m-cello)" />
+                    <text x="31" y="82" class="a-txt">左</text><text x="80" y="82" class="a-txt">中</text><text x="129" y="82" class="a-txt">右</text>
+                    <g class="a-point"><circle cx="31" cy="26" r="8" class="a-ring" /><circle cx="31" cy="26" r="2.6" class="a-dot" /></g>
+                  </svg>
+                </div>
+                <h3><i>2</i>手移到誰那邊，就是在管誰</h3>
+                <p>畫面分成左、中、右三區。聚光燈打在誰身上，你的拍子就是打給誰聽。</p>
+              </article>
+              <article class="how-step">
+                <div class="how-art">
+                  <svg viewBox="0 0 160 96" role="img" aria-label="五秒倒數條">
+                    <text x="14" y="26" class="a-txt a-left">叛逆值</text>
+                    <rect x="14" y="32" width="132" height="12" rx="6" class="a-track" />
+                    <rect x="14" y="32" width="82" height="12" rx="6" class="a-rebel" />
+                    <rect x="14" y="52" width="132" height="6" rx="3" class="a-track" />
+                    <rect x="14" y="52" width="92" height="6" rx="3" class="a-timer" />
+                    <text x="146" y="78" class="a-num">5 秒</text>
+                    <text x="14" y="78" class="a-txt a-left">趕在倒數結束前管回來</text>
+                  </svg>
+                </div>
+                <h3><i>3</i>五秒內，把他管回來</h3>
+                <p>有人不聽話時紅條會冒出來。<b>管控率</b>＝五秒內管回來的次數 ÷ 全部叛亂次數。</p>
+              </article>
+
+              <article class="how-who" style="--c: var(--m-violin)">
+                <svg class="who-art" viewBox="0 0 100 120"><use href="#m-violin" /></svg>
+                <div>
+                  <p class="who-tag">小提琴 · 左邊</p>
+                  <h3>阿急<small>老是搶拍</small></h3>
+                  <p>手移到<b>左邊</b>，<b>穩穩揮拍</b>，把他拉回來。</p>
+                </div>
+              </article>
+              <article class="how-who" style="--c: var(--m-trumpet)">
+                <svg class="who-art" viewBox="0 0 100 120"><use href="#m-trumpet" /></svg>
+                <div>
+                  <p class="who-tag">小號 · 中間</p>
+                  <h3>Solo 王<small>愛即興</small></h3>
+                  <p>手在<b>中間穩穩揮拍</b>管住他——或者乾脆<b>放手讓他 Solo</b>，也是一種指揮。</p>
+                </div>
+              </article>
+              <article class="how-who" style="--c: var(--m-cello)">
+                <svg class="who-art" viewBox="0 0 100 120"><use href="#m-cello" /></svg>
+                <div>
+                  <p class="who-tag">大提琴 · 右邊</p>
+                  <h3>慢慢<small>越拉越慢</small></h3>
+                  <p>手移到<b>右邊</b>，<b>把手抬高</b>或<b>揮大一點</b>叫醒他。</p>
+                </div>
+              </article>
+
+              <div class="how-keys">
+                <p class="eyebrow">快捷鍵 <span lang="en">Shortcuts</span></p>
+                <ul>
+                  <li><kbd>Space</kbd>打拍（滑鼠模式）</li>
+                  <li><kbd>Esc</kbd>暫停</li>
+                  <li><kbd>M</kbd>切換滑鼠模式</li>
+                  <li><kbd>F</kbd>全螢幕</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ═══ 結算 ═══ -->
+    <section id="result" class="sheet hidden" aria-labelledby="title">
       <div class="cols">
-        <div>
-          <p class="label">管控率</p>
-          <p id="rate">0%</p>
-          <h2 id="title"></h2>
-          <p id="titleEn" class="en"></p>
-          <p id="titleDesc" class="lead"></p>
+        <div class="res-main">
+          <p class="eyebrow">今晚的樂評 <span lang="en">Tonight's review</span></p>
+          <div class="verdict">
+            <div class="verdict-rate">
+              <p class="label">管控率</p>
+              <p id="rate">0%</p>
+            </div>
+            <div class="verdict-title">
+              <h2 id="title"></h2>
+              <p id="titleEn" class="en"></p>
+              <p id="titleDesc" class="lead"></p>
+            </div>
+          </div>
           <ul id="comments"></ul>
-          <p id="best" class="small"></p>
-          <p id="rank" class="small"></p>
-          <p id="code" class="small"></p>
+          <div class="res-notes">
+            <p id="best" class="small"></p>
+            <p id="rank" class="small"></p>
+            <p id="code" class="small"></p>
+          </div>
         </div>
         <div id="resultBoard">
           <p class="label">分數</p>
@@ -46,9 +496,18 @@
           <p id="nick"></p>
           <p class="label">今日排行榜</p>
           <ol id="resultList" class="board"></ol>
-          <p class="small">代號由系統隨機產生，只留在這台電腦、隔天清空。</p>
+          <p class="small note">代號由系統隨機產生，只留在這台電腦、隔天清空。</p>
         </div>
       </div>
+      <footer class="result-actions">
+        <button id="againBtn" class="btn btn-primary btn-lg dwell" type="button"><svg class="ico"><use href="#i-restart" /></svg><span>再來一次</span></button>
+        <button id="resultSongsBtn" class="btn btn-ghost btn-lg dwell" type="button" data-nav="songs"><svg class="ico"><use href="#i-note" /></svg><span>選擇曲目</span></button>
+        <button id="resultLobbyBtn" class="btn btn-ghost btn-lg dwell" type="button" data-nav="menu"><svg class="ico"><use href="#i-home" /></svg><span>回大廳</span></button>
+        <p id="autoReturn" class="countdown" style="--p: 1">
+          <svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" class="cd-track" /><circle cx="18" cy="18" r="15" class="cd-arc" pathLength="1" /></svg>
+          <span><b id="autoReturnSec">14</b> 秒後自動回到待機</span>
+        </p>
+      </footer>
     </section>
 
     <div id="cam" class="hidden">
@@ -74,6 +533,44 @@
         <p id="boardEmpty" class="small">還沒有人上榜——你來當第一位！</p>
       </div>
     </aside>
+
+    <!-- 暫停 -->
+    <div id="pause" role="dialog" aria-modal="true" aria-labelledby="pauseH">
+      <div class="pause-card">
+        <p class="eyebrow" lang="en">Intermission</p>
+        <h2 id="pauseH">中場休息</h2>
+        <p class="pause-sub">樂手們正偷偷喘口氣。</p>
+        <div class="pause-actions">
+          <button id="resumeBtn" class="btn btn-primary btn-lg dwell" type="button"><svg class="ico"><use href="#i-play" /></svg><span>繼續</span></button>
+          <button id="restartBtn" class="btn btn-ghost btn-lg dwell" type="button"><svg class="ico"><use href="#i-restart" /></svg><span>重新開始</span></button>
+          <button id="quitBtn" class="btn btn-ghost btn-lg dwell" type="button"><svg class="ico"><use href="#i-home" /></svg><span>回大廳</span></button>
+        </div>
+        <p class="pause-hint"><kbd>Esc</kbd> 繼續演出</p>
+      </div>
+    </div>
+
+    <!-- 確認對話框 -->
+    <div id="confirm" class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+      <div class="dialog-card">
+        <svg class="ico dialog-ico"><use href="#i-alert" /></svg>
+        <h2 id="confirmTitle"></h2>
+        <p id="confirmText"></p>
+        <div class="dialog-actions">
+          <button id="confirmCancel" class="btn btn-ghost btn-lg dwell" type="button">取消</button>
+          <button id="confirmOk" class="btn btn-primary btn-lg dwell" type="button">確定</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toasts" aria-live="polite"></div>
+
+    <!-- 紅布幕（轉場） -->
+    <div id="curtain" aria-hidden="true"><i></i><i></i></div>
+
+    <!-- 大廳用的手勢游標（畫布游標在 DOM 底下，所以大廳另外用這個） -->
+    <div id="handCursor" aria-hidden="true">
+      <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" class="hc-track" /><circle cx="32" cy="32" r="26" class="hc-arc" pathLength="1" /><circle cx="32" cy="32" r="7" class="hc-dot" /></svg>
+    </div>
 
     <aside id="debug" class="hidden">
       <pre id="dbgText"></pre>
@@ -101,6 +598,53 @@
         <button data-act="clear">清除資料</button>
       </div>
     </aside>
+
+    <!-- ═══ 樣板（JS 以資料複製） ═══ -->
+    <template id="tplSong">
+      <article class="song-card card" data-song="">
+        <button class="song-pick dwell" type="button" role="radio" aria-checked="false"><span class="sr-only" data-f="pickLabel"></span></button>
+        <p class="song-no" data-f="no"></p>
+        <h3 class="song-title" data-f="title"></h3>
+        <p class="song-en" lang="en" data-f="titleEn"></p>
+        <p class="song-composer" data-f="composer"></p>
+        <dl class="song-meta">
+          <div><dt>速度</dt><dd><b data-f="bpm"></b><small>BPM</small></dd></div>
+          <div><dt>長度</dt><dd><b data-f="length"></b></dd></div>
+          <div><dt>難度</dt><dd><span class="pips" data-level="1"><i></i><i></i><i></i></span><small data-f="difficultyLabel"></small></dd></div>
+        </dl>
+        <p class="song-blurb" data-f="blurb"></p>
+        <footer class="song-foot">
+          <p class="song-best"><small>今日最佳</small><b data-f="best">—</b></p>
+          <button class="btn btn-ghost btn-sm song-preview dwell" type="button" aria-pressed="false">
+            <svg class="ico ico-play"><use href="#i-play" /></svg><svg class="ico ico-stop"><use href="#i-stop" /></svg>
+            <span class="lbl-play">試聽</span><span class="lbl-stop">停止</span>
+            <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
+          </button>
+        </footer>
+        <span class="song-check" aria-hidden="true"><svg class="ico"><use href="#i-check" /></svg></span>
+      </article>
+    </template>
+
+    <template id="tplTab">
+      <button class="tab dwell" type="button" role="tab" aria-selected="false"><span data-f="label"></span></button>
+    </template>
+
+    <template id="tplRank">
+      <li class="lb-row" data-rank="">
+        <span class="lb-rank" data-f="rank"></span>
+        <span class="lb-name"><span data-f="name"></span><svg class="ico lb-mouse" role="img" aria-label="滑鼠模式"><use href="#i-mouse" /></svg><em class="lb-you">你</em></span>
+        <span class="lb-title" data-f="title"></span>
+        <span class="lb-rate" data-f="rate"></span>
+        <span class="lb-score" data-f="score"></span>
+      </li>
+    </template>
+
+    <template id="tplToast">
+      <div class="toast" role="status" data-tone="ok">
+        <svg class="ico t-ok"><use href="#i-check" /></svg><svg class="ico t-warn"><use href="#i-alert" /></svg>
+        <span data-f="text"></span>
+      </div>
+    </template>
 
     <script type="module" src="/src/main.js"></script>
   </body>

@@ -11,6 +11,17 @@ export class Scheduler {
     for (const id of Object.keys(score)) this.voices[id] = { pos: 0, sched: 0, bars: new Map() };
     this.masterPos = 0;
     this.last = null;
+    this.paused = false;
+  }
+
+  // 暫停：update() 不推進也不排音。resume 時把 last 設成現在，
+  // 下一幀 dt 從 0 起算——拍位不會跳，也不會把暫停期間的音一次補排出來。
+  pause() {
+    this.paused = true;
+  }
+  resume(now) {
+    this.paused = false;
+    this.last = now;
   }
 
   restart(now) {
@@ -21,10 +32,12 @@ export class Scheduler {
     }
     this.masterPos = 0;
     this.last = now;
+    this.paused = false;
   }
 
   /** @returns {{id, midi, when, dur, vel}[]} */
   update(now, bpm, players) {
+    if (this.paused) return [];
     if (this.last === null) this.last = now;
     const dt = clamp(now - this.last, 0, 0.2);
     this.last = now;

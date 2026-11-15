@@ -1,0 +1,36 @@
+{
+  "title": "Jingle Bells（聖誕鈴聲）",
+  "key": "D",
+  "bpm": 126,
+  "beatsPerBar": 4,
+  "bars": 16,
+  "chords": [
+    "D",
+    "D",
+    "D",
+    "D",
+    "G",
+    "D",
+    "A",
+    "A",
+    "D",
+    "D",
+    "D",
+    "D",
+    "G",
+    "D",
+    "A",
+    "D"
+  ],
+  "tutorialChord": {
+    "violin": [
+      "F#5"
+    ],
+    "trumpet": [
+      "A4"
+    ],
+    "cello": [
+      "D3"
+    ]
+  }
+}

@@ -1,6 +1,7 @@
 // 小號即興樂句庫：2 階 Markov 鏈離線預生成（大綱 4.3 的備案方案）。
 // 訓練語料：公有領域旋律（自行以音級＋時值編碼）。
-// 輸出 public/score/phrases.json：{ D: [...100 段], A: [...100 段] }，每段 1 小節（4 拍）。
+// 輸出 public/score/phrases.json：{ D: [...100 段], A: [...100 段], G: [...100 段] }，每段 1 小節（4 拍）。
+// 三首曲子都是 D 大調，所以只需要 I／V／IV 三個和弦。G 排在最後生成：亂數序列在 D、A 之後才用到，原有的 D、A 樂句不變。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,12 +56,13 @@ const pick = (a) => a[Math.floor(rng() * a.length)];
 const SCALE = [0, 2, 4, 5, 7, 9, 11]; // 大調
 const TONIC = 62; // D4
 const degToMidi = (d) => TONIC + 12 * Math.floor(d / 7) + SCALE[((d % 7) + 7) % 7];
-const CHORD_TONES = { D: [0, 2, 4], A: [4, 6, 1] }; // 以音級 mod 7 表示
+const CHORD_TONES = { D: [0, 2, 4], A: [4, 6, 1], G: [3, 5, 0] }; // 以音級 mod 7 表示
+const START_EXTRA = { D: [7, 9], A: [8, 11], G: [5, 10] }; // 起音多放幾個該和弦的音，提高抽中機率
 const isChordTone = (deg, chord) => CHORD_TONES[chord].includes(((deg % 7) + 7) % 7);
 
 function generate(chord) {
   // 起音：和弦音，在小號舒服的音域（A4–A5 一帶）
-  let deg = pick([4, 7, 9, 11].filter((d) => isChordTone(d, chord)).concat(chord === 'D' ? [7, 9] : [8, 11]));
+  let deg = pick([4, 7, 9, 11].filter((d) => isChordTone(d, chord)).concat(START_EXTRA[chord]));
   let key = pick(starts);
   const notes = [];
   let beat = 0;
@@ -94,7 +96,7 @@ function accept(notes, chord) {
 }
 
 const lib = {};
-for (const chord of ['D', 'A']) {
+for (const chord of ['D', 'A', 'G']) {
   const seen = new Set();
   lib[chord] = [];
   let tries = 0;
@@ -109,4 +111,4 @@ for (const chord of ['D', 'A']) {
   if (lib[chord].length < 100) throw new Error(`和弦 ${chord} 只生成 ${lib[chord].length} 段`);
 }
 fs.writeFileSync(out, JSON.stringify(lib));
-console.log(`phrases.json：D ${lib.D.length} 段、A ${lib.A.length} 段`);
+console.log(`phrases.json：D ${lib.D.length} 段、A ${lib.A.length} 段、G ${lib.G.length} 段`);

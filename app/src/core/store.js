@@ -4,7 +4,7 @@ const K_SUM = 'uo_summary_v1';
 const K_EVT = 'uo_events_v1';
 
 export const SUMMARY_COLS =
-  'session_id,participant_id,condition,order_index,difficulty,seed,started_at,duration_s,n_events,n_tamed_5s,control_rate,mean_rt_s,rt_violin,rt_cello,rt_trumpet,outcome_violin,outcome_cello,outcome_trumpet,mis_select_rate,mean_confidence,mean_fps,beat_cv,assist_used,input_mode,title,score,max_combo,tutorial_mode,tutorial_s,practice_outcome,feedback_level,score_shown,build_version'.split(',');
+  'session_id,participant_id,condition,order_index,difficulty,seed,started_at,duration_s,n_events,n_tamed_5s,control_rate,mean_rt_s,rt_violin,rt_cello,rt_trumpet,outcome_violin,outcome_cello,outcome_trumpet,mis_select_rate,mean_confidence,mean_fps,beat_cv,assist_used,input_mode,title,score,max_combo,tutorial_mode,tutorial_s,practice_outcome,feedback_level,score_shown,build_version,song'.split(',');
 export const EVENT_COLS = 'session_id,participant_id,condition,difficulty,seed,t_ms,event,player,value,extra'.split(',');
 
 const read = (k) => {

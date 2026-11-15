@@ -1,0 +1,247 @@
+/* ── 設計代符 ─────────────────────────────────────────────────────────────
+   兩種表面：
+   「夜」＝舞台與即時資訊（深藍＋金）；「紙」＝節目單（.sheet：象牙紙＋墨藍＋絲絨紅）。
+   元件一律用語意代符（--fg / --line / --accent…），放在哪種表面上都會自動換色。 */
+:root {
+  /* 原色 */
+  --night-950: #05060d;
+  --night-900: #090b18;
+  --night-800: #0d1020;
+  --night-700: #141833;
+  --night-600: #1c2244;
+  --gold: #f2c14e;
+  --gold-hi: #ffe3a0;
+  --gold-lo: #b98a2e;
+  --velvet: #8f1d2c;
+  --velvet-hi: #b62a3c;
+  --velvet-lo: #4a0d17;
+  --cream: #f4f1e8;
+  --paper: #f2e8d2;
+  --paper-hi: #fbf5e6;
+  --paper-lo: #e4d6b6;
+  --ink: #1b1a2e;
+  --green: #5fd38d;
+  --red: #ff4d3d;
+  --blue: #4c9be8;
+  --m-violin: #e4572e;
+  --m-trumpet: #f2c14e;
+  --m-cello: #4c9be8;
+  --bg: var(--night-800);
+
+  /* 語意（夜） */
+  --sf: rgba(11, 13, 28, 0.86);
+  --sf-solid: #0d1022;
+  --card: rgba(255, 255, 255, 0.045);
+  --fg: var(--cream);
+  --fg-2: rgba(244, 241, 232, 0.74);
+  --fg-3: rgba(244, 241, 232, 0.5);
+  --line: rgba(242, 193, 78, 0.26);
+  --line-strong: rgba(242, 193, 78, 0.6);
+  --fill: rgba(255, 255, 255, 0.07);
+  --fill-hover: rgba(255, 255, 255, 0.14);
+  --fill-strong: rgba(255, 255, 255, 0.2);
+  --accent: var(--gold);
+  --accent-hi: var(--gold-hi);
+  --accent-lo: #d79f2b;
+  --accent-fg: var(--gold);
+  --accent-tint: rgba(242, 193, 78, 0.16);
+  --accent-glow: rgba(242, 193, 78, 0.3);
+  --on-accent: #1d1503;
+  --danger: #ff6b5e;
+  --danger-tint: rgba(255, 77, 61, 0.16);
+  --ok: var(--green);
+  --me-bg: rgba(95, 211, 141, 0.2);
+  --me-line: var(--green);
+  --focus: #fff;
+
+  /* 字體：只用系統字，不載任何外部資源 */
+  --font-ui: 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', 'Heiti TC', system-ui, sans-serif;
+  --font-display: 'Songti TC', 'Noto Serif CJK TC', 'Noto Serif TC', 'Source Han Serif TC', 'PingFang TC', 'Microsoft JhengHei', serif;
+  --font-en: 'Didot', 'Bodoni 72', 'Bodoni MT', 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-num: 'Didot', 'Bodoni 72', 'Bodoni MT', Georgia, 'Songti TC', serif;
+  --font: var(--font-ui);
+
+  /* 尺度：1u ＝ 1280×720 設計稿上的 1px（與畫布同一個縮放）；rem ＝ 16u（下限 14px） */
+  --u: min(100vw / 1280, 100vh / 720);
+  --hit: max(44px, 2.75rem);
+  --r-sm: 0.375rem;
+  --r-md: 0.625rem;
+  --r-lg: 1rem;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --shadow-1: 0 0.25rem 1rem rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 1.25rem 4rem rgba(0, 0, 0, 0.6);
+
+  /* 版面 */
+  --camw: clamp(15rem, 27vw, 44rem); /* 鏡頭視窗寬；左下面板同寬 */
+  --strip: 5.75rem; /* 節目單下方留給樂手的舞台邊 */
+
+  /* 舞台座標（#stageAnchor 會照這組變數擺放，renderer 讀它的位置來畫三位樂手）
+     left＝小提琴中心 x；width＝小提琴到大提琴；top＝樂手中心 y；r＝樂手半徑；dim＝背景壓暗 0–1 */
+  --st-left: 20vw;
+  --st-width: 60vw;
+  --st-top: 43vh;
+  --st-r: calc(82 * var(--u));
+  --st-dim: 0;
+}
+
+/* 語意（紙） */
+.sheet {
+  --sf: var(--paper);
+  --sf-solid: var(--paper);
+  --card: rgba(255, 252, 242, 0.62);
+  --fg: var(--ink);
+  --fg-2: rgba(27, 26, 46, 0.72);
+  --fg-3: rgba(27, 26, 46, 0.5);
+  --line: rgba(27, 26, 46, 0.16);
+  --line-strong: rgba(27, 26, 46, 0.42);
+  --fill: rgba(27, 26, 46, 0.055);
+  --fill-hover: rgba(27, 26, 46, 0.11);
+  --fill-strong: rgba(27, 26, 46, 0.2);
+  --accent: var(--velvet);
+  --accent-hi: var(--velvet-hi);
+  --accent-lo: #7a1524;
+  --accent-fg: var(--velvet);
+  --accent-tint: rgba(143, 29, 44, 0.1);
+  --accent-glow: rgba(143, 29, 44, 0.28);
+  --on-accent: #fff5e2;
+  --danger: #b3261e;
+  --danger-tint: rgba(179, 38, 30, 0.1);
+  --ok: #1f7a4a;
+  --me-bg: rgba(143, 29, 44, 0.1);
+  --me-line: var(--velvet);
+  --focus: var(--ink);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  font-size: clamp(14px, calc(16 * var(--u)), 40px);
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--night-800);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  line-height: 1.5;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+fieldset {
+  border: 0;
+  min-width: 0;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+.hidden {
+  display: none !important;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+}
+/* 舞台錨點：看不見，只提供座標給 renderer */
+body::before {
+  content: none;
+}
+#stageAnchor {
+  position: fixed;
+  left: var(--st-left);
+  width: var(--st-width);
+  top: var(--st-top);
+  height: var(--st-r);
+  opacity: var(--st-dim);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 圖層 */
+#hud {
+  z-index: 10;
+}
+#side,
+#cam,
+#standby {
+  z-index: 12;
+}
+#topbar {
+  z-index: 14;
+}
+#lobby {
+  z-index: 20;
+}
+#result {
+  z-index: 30;
+}
+#pause {
+  z-index: 40;
+}
+#confirm {
+  z-index: 60;
+}
+#toasts {
+  z-index: 70;
+}
+#curtain {
+  z-index: 80;
+}
+#handCursor {
+  z-index: 90;
+}
+#debug {
+  z-index: 100;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001s !important;
+    transition-delay: 0s !important;
+  }
+}
