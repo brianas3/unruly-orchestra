@@ -51,6 +51,7 @@ export function createLobby(api) {
     screen: 'title',
     song: songById(api.opts.song || DEFAULT_SONG).id,
     lbSong: songById(api.opts.song || DEFAULT_SONG).id,
+    lbScope: 'today', // 'today' 今日榜｜'all' 跨日歷史榜
     previewId: null,
     settings: {
       master: 80,
@@ -156,7 +157,14 @@ export function createLobby(api) {
       fill(btn, { label: sg.title });
       tabs.append(btn);
     }
-    const rows = api.board.top(10, state.lbSong);
+    const all = state.lbScope === 'all';
+    const rows = all ? api.board.history(state.lbSong).slice(0, 10) : api.board.top(10, state.lbSong);
+    $('boardH').textContent = all ? '歷史排行榜' : '今日排行榜';
+    const scopeBtn = $('lbScopeBtn');
+    if (scopeBtn) {
+      scopeBtn.setAttribute('aria-pressed', all ? 'true' : 'false');
+      scopeBtn.querySelector('span').textContent = all ? '看今日榜' : '看歷史榜';
+    }
     const list = $('lbList');
     const tpl = $('tplRank');
     list.replaceChildren();
@@ -174,7 +182,7 @@ export function createLobby(api) {
       list.append(li);
     });
     $('lbEmpty').classList.toggle('hidden', rows.length > 0);
-    $('lbCount').textContent = rows.length ? `今日 ${rows.length} 位` : '';
+    $('lbCount').textContent = rows.length ? `${all ? '近 30 天' : '今日'} ${rows.length} 位` : '';
   };
 
   const applyVolumes = () => {
@@ -310,6 +318,12 @@ export function createLobby(api) {
         api.toast(`已選《${songById(state.song).title}》`, 'ok');
       });
 
+      $('lbScopeBtn')?.addEventListener('click', () => {
+        state.lbScope = state.lbScope === 'all' ? 'today' : 'all';
+        api.audio.ui('move');
+        renderBoard();
+      });
+
       // Leaderboard tabs
       $('lbTabs')?.addEventListener('click', (e) => {
         const tab = e.target.closest?.('.tab');
@@ -394,11 +408,11 @@ export function createLobby(api) {
       });
 
       $('clearBoardBtn')?.addEventListener('click', async () => {
-        const ok = await api.confirm('清除今日排行榜？', '只影響這台電腦上的今日紀錄，研究 CSV 不會被刪除。', 'danger');
+        const ok = await api.confirm('清除排行榜？', '會清掉這台電腦上今日與歷史的所有排行紀錄，研究 CSV 不會被刪除。', 'danger');
         if (!ok) return;
         api.board.clear();
         renderBoard();
-        api.toast('已清除今日排行榜', 'ok');
+        api.toast('已清除排行榜', 'ok');
         api.audio.ui('ok');
       });
 

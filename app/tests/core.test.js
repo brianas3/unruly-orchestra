@@ -275,6 +275,7 @@ describe('KalmanTempo（個人化節奏模型）', () => {
 
 // ---- v1.1：完整教學、分數、排行榜 ----
 import { Leaderboard, BOARD_KEY } from '../src/core/leaderboard.js';
+import { encodeChallenge, parseChallenge, challengeUrl, sameSetup, judge } from '../src/core/challenge.js';
 
 const fullBot = (s, t) => {
   if (s.phase === 'tutorial1') return { beating: true, zone: 1 };
@@ -379,7 +380,28 @@ describe('Leaderboard', () => {
     expect(lb.top(2).map((e) => e.score)).toEqual([5000, 5000]);
     expect(r.entry.name).toMatch(/#02$/);
   });
-  it('換日清空；不含 session_id／pid；壞資料不會丟例外', () => {
+  it('今日榜只看當天，但紀錄跨日保留，history 看得到過去的分數', () => {
+    const st = mem();
+    let day = 13;
+    const lb = new Leaderboard(st, () => new Date(2026, 10, day, 10));
+    lb.add({ score: 9000 });
+    day = 14;
+    const r = lb.add({ score: 4000 });
+    expect(lb.all().map((e) => e.score)).toEqual([4000]);
+    expect(r.rank).toBe(1);
+    expect(r.entry.n).toBe(1); // 流水號每天重新起算
+    expect(lb.history().map((e) => e.score)).toEqual([9000, 4000]);
+  });
+  it('超過保留天數的紀錄會被丟掉', () => {
+    const st = mem();
+    let d = new Date(2026, 9, 1, 10);
+    const lb = new Leaderboard(st, () => d);
+    lb.add({ score: 7000 });
+    d = new Date(2026, 10, 15, 10); // 45 天後
+    lb.add({ score: 100 });
+    expect(lb.history().map((e) => e.score)).toEqual([100]);
+  });
+  it('換日後今日榜清空；不含 session_id／pid；壞資料不會丟例外', () => {
     const st = mem();
     let day = 13;
     const lb = new Leaderboard(st, () => new Date(2026, 10, day, 10));
@@ -389,5 +411,31 @@ describe('Leaderboard', () => {
     expect(lb.all().length).toBe(0);
     st.setItem(BOARD_KEY, '{oops');
     expect(lb.top().length).toBe(0);
+  });
+});
+
+describe('好友挑戰', () => {
+  const c = { song: 'ode', difficulty: 2, seed: 42, score: 12345.6, name: '暴走的小提琴 #03' };
+  it('編碼後可還原，分數取整、代號含中文與 # 也沒問題', () => {
+    const back = parseChallenge(encodeChallenge(c));
+    expect(back).toEqual({ ...c, score: 12346 });
+  });
+  it('網址往返：產生 ?ch= 並可解析', () => {
+    const url = challengeUrl('http://127.0.0.1:4173/?mode=x&pid=P01#top', c);
+    const u = new URL(url);
+    expect([...u.searchParams.keys()]).toEqual(['ch']);
+    expect(parseChallenge(u.searchParams.get('ch')).score).toBe(12346);
+  });
+  it('壞資料一律回傳 null', () => {
+    for (const bad of [null, '', 'ode.2.42.100', 'nope.2.42.100.x', 'ode.9.42.100.x', 'ode.2.-1.100.x', 'ode.2.42.1e9x.x', 'ode.2.42.100.%E0%A4%A']) expect(parseChallenge(bad)).toBeNull();
+  });
+  it('只在曲目／難度／種子都相同時才比較；勝負判定', () => {
+    const p = parseChallenge(encodeChallenge(c));
+    expect(sameSetup(p, { song: 'ode', difficulty: 2, seed: 42 })).toBe(true);
+    expect(sameSetup(p, { song: 'twinkle', difficulty: 2, seed: 42 })).toBe(false);
+    expect(sameSetup(null, { song: 'ode', difficulty: 2, seed: 42 })).toBe(false);
+    expect(judge(p, 20000)).toBe('win');
+    expect(judge(p, 12346)).toBe('tie');
+    expect(judge(p, 100)).toBe('lose');
   });
 });
