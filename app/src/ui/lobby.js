@@ -1,10 +1,14 @@
-// Lobby screens: menu / songs / board / settings / howto.
+// Lobby screens: menu / songs / lineup / board / settings / howto.
 // Owns DOM wiring for #lobby; game loop stays in main.js.
 import { SONGS, DEFAULT_SONG, songById } from '../core/songs.js';
-import { BUILD } from '../config.js';
+import { BUILD, PLAYERS, SIDES, LINES, normLineup, playerDef } from '../config.js';
 
 const SETTINGS_KEY = 'uo_settings_v1';
 const LEVEL_LABEL = { 1: '簡單', 2: '標準', 3: '困難' };
+// 選樂手卡片上的說明：毛病＋怎麼管（管法的文字與叛亂時的提示泡泡共用 LINES.hint）
+const QUIRK_TAG = { rush: '老是搶拍', solo: '愛即興', drag: '越拉越慢', sour: '音癡', stop: '彈到一半停下來' };
+const howTo = (p) => (p.quirk === 'solo' ? '穩穩揮拍管住他——或乾脆放手讓他 Solo' : p.quirk === 'sour' ? `手${LINES[p.id].hint}` : LINES[p.id].hint);
+const lineupNames = (ids) => ids.map((id) => playerDef(id).name).join('、');
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
@@ -41,6 +45,7 @@ const saveSettings = (s) => {
  *   onStart: () => void,
  *   onTutorial: () => void,
  *   onSongChange: (id: string) => void,
+ *   onLineupChange: (ids: string[]) => void,
  *   toast: (text: string, tone?: string) => void,
  *   confirm: (title: string, text: string, tone?: string) => Promise<boolean>,
  * }} api
@@ -69,6 +74,10 @@ export function createLobby(api) {
     api.opts.tutorial = saved.tutorial;
     api.opts._tutLocked = true;
   }
+  // 陣容：網址（?lineup= 或好友挑戰）指定的優先，否則用上次存的（只有在選樂手畫面按確定才會存）
+  if (!api.opts.lineup) api.opts.lineup = normLineup(saved.lineup);
+  state.lineup = [...api.opts.lineup];
+  state.draft = [...state.lineup]; // 選樂手畫面上還沒按確定的選擇
   api.opts.click = saved.click !== false;
   api.opts.reduceFlash = !!saved.flash;
 
@@ -83,6 +92,10 @@ export function createLobby(api) {
     }
     if (name !== 'songs') stopPreview();
     if (name === 'songs') renderSongs();
+    if (name === 'lineup') {
+      state.draft = [...state.lineup];
+      renderLineup();
+    }
     if (name === 'board') renderBoard();
     if (name === 'settings') syncSettingsUI();
     if (name === 'menu') refreshMenuMeta();
@@ -95,6 +108,7 @@ export function createLobby(api) {
     $('menuSong').textContent = sg.title;
     $('menuSongMeta').textContent = ` · ${songMetaLine(sg)}`;
     $('versionMenu').textContent = `v${BUILD}`;
+    if ($('menuLineup')) $('menuLineup').textContent = lineupNames(state.lineup);
     document.body.dataset.input = api.getMouse() ? 'mouse' : 'camera';
   };
 
@@ -142,6 +156,36 @@ export function createLobby(api) {
       list.append(node);
     });
     $('songPicked').textContent = songById(state.song).title;
+  };
+
+  // ---- 選樂手：五選三，點的順序就是左／中／右 ----
+  const renderLineup = () => {
+    const list = $('lineupList');
+    const tpl = $('tplMusician');
+    if (!list || !tpl) return;
+    list.replaceChildren();
+    for (const p of PLAYERS) {
+      const node = tpl.content.firstElementChild.cloneNode(true);
+      const slot = state.draft.indexOf(p.id);
+      node.dataset.player = p.id;
+      node.style.setProperty('--c', p.color);
+      node.classList.toggle('selected', slot >= 0);
+      node.querySelector('.mus-art use').setAttribute('href', `#m-${p.id}`);
+      fill(node, {
+        inst: p.inst,
+        name: p.name,
+        tag: QUIRK_TAG[p.quirk],
+        how: howTo(p),
+        slot: slot >= 0 ? SIDES[slot].slice(0, 1) : '',
+        pickLabel: `${slot >= 0 ? '取消' : '選擇'}${p.inst}「${p.name}」`,
+      });
+      node.querySelector('.mus-pick').setAttribute('aria-pressed', slot >= 0 ? 'true' : 'false');
+      list.append(node);
+    }
+    const n = state.draft.length;
+    $('lineupPicked').textContent = n ? state.draft.map((id, i) => `${SIDES[i].slice(0, 1)} ${playerDef(id).name}`).join('　') : '—';
+    $('lineupNeed').textContent = n === 3 ? '' : `還要選 ${3 - n} 位`;
+    $('lineupConfirmBtn').disabled = n !== 3;
   };
 
   const renderBoard = () => {
@@ -237,6 +281,9 @@ export function createLobby(api) {
       refreshStandbyMeta();
       api.onSongChange(state.song);
     },
+    get lineup() {
+      return [...state.lineup];
+    },
     show(screen = 'menu') {
       stopPreview();
       setMode(screen === 'title' ? 'boot' : 'lobby');
@@ -256,7 +303,7 @@ export function createLobby(api) {
         const nav = e.target.closest?.('[data-nav]');
         if (nav && (document.body.dataset.mode === 'lobby' || document.body.dataset.mode === 'boot' || document.body.dataset.mode === 'result' || document.body.dataset.mode === 'idle')) {
           const to = nav.dataset.nav;
-          if (to === 'menu' || to === 'songs' || to === 'board' || to === 'settings' || to === 'howto') {
+          if (to === 'menu' || to === 'songs' || to === 'lineup' || to === 'board' || to === 'settings' || to === 'howto') {
             e.preventDefault();
             if (document.body.dataset.mode === 'result' || document.body.dataset.mode === 'idle') {
               // Handled by main via callbacks on specific buttons; still allow standby back
@@ -315,6 +362,37 @@ export function createLobby(api) {
         stopPreview();
         lobby.show('menu');
         api.toast(`已選《${songById(state.song).title}》`, 'ok');
+      });
+
+      $('lineupList')?.addEventListener('click', (e) => {
+        const card = e.target.closest?.('.mus-card');
+        if (!card) return;
+        const id = card.dataset.player;
+        const at = state.draft.indexOf(id);
+        if (at >= 0) {
+          state.draft.splice(at, 1); // 取消：後面的人往前補位
+          api.audio.ui('back');
+        } else if (state.draft.length >= 3) {
+          api.audio.ui('back');
+          api.toast('台上只站得下三位，先點一位取消', 'warn');
+          return;
+        } else {
+          state.draft.push(id);
+          api.audio.ui('move');
+        }
+        renderLineup();
+      });
+
+      $('lineupConfirmBtn')?.addEventListener('click', () => {
+        if (state.draft.length !== 3) return;
+        state.lineup = normLineup(state.draft);
+        api.opts.lineup = [...state.lineup];
+        state.settings.lineup = [...state.lineup];
+        persistSettings();
+        api.onLineupChange?.([...state.lineup]);
+        api.audio.ui('ok');
+        lobby.show('menu');
+        api.toast(`今晚由 ${lineupNames(state.lineup)} 上台`, 'ok');
       });
 
       $('lbScopeBtn')?.addEventListener('click', () => {

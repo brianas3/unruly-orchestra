@@ -82,8 +82,9 @@
         <symbol id="i-plus" viewBox="0 0 24 24"><path d="M6 12h12M12 6v12" /></symbol>
         <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z" /><path d="M12 10v4.5M12 17.2v.2" /></symbol>
         <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></symbol>
+        <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2" /><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5" /><circle cx="16.5" cy="9.5" r="2.6" /><path d="M15.8 14.2c2.4-.2 4.2 1.4 4.7 4.3" /></symbol>
         <symbol id="i-metro" viewBox="0 0 24 24"><path d="M8.5 4h7l3 16h-13z" /><path d="M12 16 17.5 6M7.2 14.5h9.6" /></symbol>
-        <!-- 三位樂手（玩法說明用；舞台上的本尊由 canvas 畫） -->
+        <!-- 五位樂手（選樂手、玩法說明用；舞台上的本尊由 canvas 畫） -->
         <symbol id="m-body" viewBox="0 0 100 120">
           <ellipse cx="50" cy="66" rx="40" ry="50" fill="currentColor" />
           <ellipse cx="36" cy="54" rx="11" ry="20" fill="#fff" opacity=".16" transform="rotate(-16 36 54)" />
@@ -110,6 +111,20 @@
           <g transform="rotate(5 50 90)"><rect x="48" y="50" width="4" height="30" rx="1" fill="#2b1608" /><ellipse cx="50" cy="82" rx="12.5" ry="13" fill="#8a4b22" stroke="#3d1f0a" stroke-width="1.6" /><ellipse cx="50" cy="100" rx="15.5" ry="15" fill="#8a4b22" stroke="#3d1f0a" stroke-width="1.6" /></g>
           <path d="M18 92l64-4" stroke="#f4e3c0" stroke-width="2.6" stroke-linecap="round" />
           <path d="M80 26h9l-9 10h9" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity=".8" />
+        </symbol>
+        <symbol id="m-sax" viewBox="0 0 100 120">
+          <use href="#m-body" />
+          <path d="M31 49q6-6 12 0M57 49q6-6 12 0" stroke="#1a1420" stroke-width="3" stroke-linecap="round" fill="none" />
+          <ellipse cx="50" cy="62" rx="6" ry="7" fill="#1a1420" transform="rotate(-10 50 62)" />
+          <g transform="rotate(-14 50 90)" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M32 66l8 5 2 22q2 11 13 9l6-12" stroke="#7a5a00" stroke-width="9" /><path d="M32 66l8 5 2 22q2 11 13 9l6-12" stroke="#ffd866" stroke-width="6" /><path d="M57 92l3-11 10 4-5 9z" fill="#ffd866" stroke="#7a5a00" stroke-width="1.4" /><circle cx="42" cy="80" r="1.6" fill="#7a5a00" stroke="none" /><circle cx="43" cy="87" r="1.6" fill="#7a5a00" stroke="none" /></g>
+          <text x="84" y="30" font-size="20" font-weight="800" fill="#ff4d3d" transform="rotate(18 84 30)">♪</text>
+        </symbol>
+        <symbol id="m-piano" viewBox="0 0 100 120">
+          <use href="#m-body" />
+          <g fill="#1a1420"><circle cx="37" cy="45" r="3" /><circle cx="63" cy="45" r="3" /></g>
+          <path d="M43 61h14" stroke="#1a1420" stroke-width="3" stroke-linecap="round" />
+          <rect x="14" y="84" width="72" height="22" rx="3" fill="#2a1d2e" /><g fill="#f7f3ea"><rect x="17" y="88" width="7" height="15" /><rect x="25" y="88" width="7" height="15" /><rect x="33" y="88" width="7" height="15" /><rect x="41" y="88" width="7" height="15" /><rect x="49" y="88" width="7" height="15" /><rect x="57" y="88" width="7" height="15" /><rect x="65" y="88" width="7" height="15" /><rect x="73" y="88" width="10" height="15" /></g><g fill="#1a1420"><rect x="22" y="88" width="4" height="9" /><rect x="30" y="88" width="4" height="9" /><rect x="46" y="88" width="4" height="9" /><rect x="54" y="88" width="4" height="9" /><rect x="62" y="88" width="4" height="9" /></g>
+          <path d="M76 26h3M83 26h3M90 26h3" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" opacity=".85" />
         </symbol>
       </defs>
     </svg>
@@ -207,6 +222,9 @@
             <button class="menu-tile dwell" type="button" data-nav="songs">
               <svg class="ico"><use href="#i-note" /></svg><span><b>選擇曲目</b><small lang="en">Programme</small></span>
             </button>
+            <button class="menu-tile dwell" type="button" data-nav="lineup">
+              <svg class="ico"><use href="#i-users" /></svg><span><b>選擇樂手</b><small id="menuLineup">阿急、Solo 王、慢慢</small></span>
+            </button>
             <button class="menu-tile dwell" type="button" data-action="tutorial">
               <svg class="ico"><use href="#i-cap" /></svg><span><b>新手教學</b><small lang="en">Rehearsal</small></span>
             </button>
@@ -245,6 +263,27 @@
           <footer class="sheet-foot">
             <p class="picked">已選 <b id="songPicked">—</b></p>
             <button id="songConfirmBtn" class="btn btn-primary btn-lg dwell" type="button"><svg class="ico"><use href="#i-check" /></svg><span>就演這首</span></button>
+          </footer>
+        </div>
+      </section>
+
+      <!-- 選擇樂手：五選三，點的順序＝左／中／右 -->
+      <section class="screen" data-screen="lineup" aria-labelledby="lineupH">
+        <div class="sheet">
+          <header class="sheet-head">
+            <button class="btn btn-quiet dwell" type="button" data-nav="menu"><svg class="ico"><use href="#i-back" /></svg><span>返回</span></button>
+            <div class="sheet-title">
+              <p class="eyebrow" lang="en">Line-up</p>
+              <h2 id="lineupH">選擇樂手</h2>
+            </div>
+            <p class="sheet-aside">挑三位上台，點的順序就是左、中、右</p>
+          </header>
+          <div class="sheet-body">
+            <div id="lineupList" class="mus-grid" role="group" aria-labelledby="lineupH"></div>
+          </div>
+          <footer class="sheet-foot">
+            <p class="picked">台上 <b id="lineupPicked">—</b> <small id="lineupNeed"></small></p>
+            <button id="lineupConfirmBtn" class="btn btn-primary btn-lg dwell" type="button"><svg class="ico"><use href="#i-check" /></svg><span>就是他們</span></button>
           </footer>
         </div>
       </section>
@@ -431,25 +470,41 @@
               <article class="how-who" style="--c: var(--m-violin)">
                 <svg class="who-art" viewBox="0 0 100 120"><use href="#m-violin" /></svg>
                 <div>
-                  <p class="who-tag">小提琴 · 左邊</p>
+                  <p class="who-tag">小提琴</p>
                   <h3>阿急<small>老是搶拍</small></h3>
-                  <p>手移到<b>左邊</b>，<b>穩穩揮拍</b>，把他拉回來。</p>
+                  <p>手移到<b>他那一邊</b>，<b>穩穩揮拍</b>，把他拉回來。</p>
                 </div>
               </article>
               <article class="how-who" style="--c: var(--m-trumpet)">
                 <svg class="who-art" viewBox="0 0 100 120"><use href="#m-trumpet" /></svg>
                 <div>
-                  <p class="who-tag">小號 · 中間</p>
+                  <p class="who-tag">小號</p>
                   <h3>Solo 王<small>愛即興</small></h3>
-                  <p>手在<b>中間穩穩揮拍</b>管住他——或者乾脆<b>放手讓他 Solo</b>，也是一種指揮。</p>
+                  <p>手移過去<b>穩穩揮拍</b>管住他——或者乾脆<b>放手讓他 Solo</b>，也是一種指揮。</p>
                 </div>
               </article>
               <article class="how-who" style="--c: var(--m-cello)">
                 <svg class="who-art" viewBox="0 0 100 120"><use href="#m-cello" /></svg>
                 <div>
-                  <p class="who-tag">大提琴 · 右邊</p>
+                  <p class="who-tag">大提琴</p>
                   <h3>慢慢<small>越拉越慢</small></h3>
-                  <p>手移到<b>右邊</b>，<b>把手抬高</b>或<b>揮大一點</b>叫醒他。</p>
+                  <p>手移到<b>他那一邊</b>，<b>把手抬高</b>或<b>揮大一點</b>叫醒他。</p>
+                </div>
+              </article>
+              <article class="how-who" style="--c: var(--m-sax)">
+                <svg class="who-art" viewBox="0 0 100 120"><use href="#m-sax" /></svg>
+                <div>
+                  <p class="who-tag">薩克斯風</p>
+                  <h3>胖虎<small>音癡</small></h3>
+                  <p>自以為吹得很準。手移到<b>他那一邊</b>，<b>停住不動</b>，讓他聽清楚正確的音。</p>
+                </div>
+              </article>
+              <article class="how-who" style="--c: var(--m-piano)">
+                <svg class="who-art" viewBox="0 0 100 120"><use href="#m-piano" /></svg>
+                <div>
+                  <p class="who-tag">鋼琴</p>
+                  <h3>憨憨<small>演到一半停下來</small></h3>
+                  <p>彈到一半就停手發呆。手移到<b>他那一邊</b>，<b>揮大一點</b>把他叫回來。</p>
                 </div>
               </article>
 
@@ -616,6 +671,17 @@
           </button>
         </footer>
         <span class="song-check" aria-hidden="true"><svg class="ico"><use href="#i-check" /></svg></span>
+      </article>
+    </template>
+
+    <template id="tplMusician">
+      <article class="mus-card card" data-player="">
+        <button class="mus-pick dwell" type="button" aria-pressed="false"><span class="sr-only" data-f="pickLabel"></span></button>
+        <svg class="mus-art" viewBox="0 0 100 120" aria-hidden="true"><use href="" /></svg>
+        <p class="who-tag" data-f="inst"></p>
+        <h3 class="mus-name"><span data-f="name"></span><small data-f="tag"></small></h3>
+        <p class="mus-how" data-f="how"></p>
+        <span class="mus-slot" aria-hidden="true" data-f="slot"></span>
       </article>
     </template>
 

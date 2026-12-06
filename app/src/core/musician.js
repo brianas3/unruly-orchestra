@@ -5,7 +5,7 @@ import { gaussian, clamp } from './rng.js';
 // 內部狀態：目標（個性偏差 mu / devSign）、叛逆值 r、服從度 c、時間偏移 o（OU 過程）。
 export class Musician {
   constructor(def, noiseRng, cfg = CFG) {
-    Object.assign(this, def); // id, name, zone, mu, sigma, devSign...
+    Object.assign(this, def); // id, name, zone, quirk, tame, mu, sigma, devSign...
     this.cfg = cfg;
     this.noise = noiseRng;
     this.r = 0; // 叛逆值 0–1
@@ -35,19 +35,28 @@ export class Musician {
     this.moodUntil = t + 2.5;
   }
 
-  // 速度偏差比例（+ 搶拍、− 拖拍）；小號的「偏離」是離譜程度，不改速度
+  // 速度偏差比例（+ 搶拍、− 拖拍）；小號／音癡／停下來的「偏離」是離譜程度，不改速度
   get deviation() {
     return this.devMax * this.r;
   }
   get tempoDev() {
     return this.devSign * this.deviation;
   }
-  // 大提琴越叛逆越小聲
+  // 大提琴越叛逆越小聲；停下來的樂手叛逆值一過門檻就整個不出聲
   get gain() {
-    return this.id === 'cello' ? 1 - 0.65 * this.r : 1;
+    if (this.quirk === 'drag') return 1 - 0.65 * this.r;
+    if (this.quirk === 'stop') return this.resting ? 0 : 1;
+    return 1;
   }
   get improvising() {
-    return this.id === 'trumpet' && this.r > 0.25;
+    return this.quirk === 'solo' && this.r > 0.25;
+  }
+  get resting() {
+    return this.quirk === 'stop' && this.r > this.cfg.stopAt;
+  }
+  // 音癡走音的程度（0–1）：排程器依此把每個音隨機拉偏、偶爾整個吹錯音
+  get sour() {
+    return this.quirk === 'sour' ? this.r : 0;
   }
 
   growthRate(difficulty) {

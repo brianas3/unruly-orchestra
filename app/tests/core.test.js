@@ -5,7 +5,7 @@ import { KalmanTempo } from '../src/gesture/kalman.js';
 import { Session, buildScript } from '../src/core/session.js';
 import { Musician } from '../src/core/musician.js';
 import { mulberry32 } from '../src/core/rng.js';
-import { PLAYERS, CFG } from '../src/config.js';
+import { PLAYERS, CFG, normLineup, lineupDefs, DEFAULT_LINEUP } from '../src/config.js';
 
 const FPS = 30;
 
@@ -145,8 +145,13 @@ function runSession(opts, bot, maxT = 120) {
 const perfect = (reaction = 0.8) => (s) => {
   if (s.phase === 'tutorial1') return { beating: true, zone: 1 };
   if (s.phase === 'tutorial2') return { beating: true, zone: 0 };
-  const ev = s.activeEvent;
-  if (ev && s.t - ev.onsetT >= reaction) return { beating: true, zone: s.player(ev.player).zone, raised: true };
+  const ev = s.activeEvent || (s.phase === 'tutorial3' && s.practice.endT === null ? s.practice : null);
+  const onset = ev ? ev.onsetT : 0;
+  if (ev && s.t - onset >= reaction) {
+    const p = s.player(ev.player);
+    if (p.tame === 'still') return { beating: false, steady: false, zone: p.zone }; // 音癡：手停住
+    return { beating: true, zone: p.zone, raised: true, amp: p.tame === 'cue' ? 2 : 1 };
+  }
   return { beating: true, zone: s.focus < 0 ? 1 : s.focus };
 };
 
@@ -236,8 +241,82 @@ describe('Session', () => {
   it('summary 欄位齊全', () => {
     const s = runSession({ seed: 42 }, perfect());
     expect(Object.keys(s.summary)).toEqual(
-      'session_id,difficulty,seed,started_at,duration_s,n_events,n_tamed_5s,control_rate,mean_rt_s,rt_violin,rt_cello,rt_trumpet,outcome_violin,outcome_cello,outcome_trumpet,mis_select_rate,mean_confidence,mean_fps,beat_cv,assist_used,input_mode,title,score,max_combo,tutorial_mode,tutorial_s,practice_outcome,feedback_level,score_shown,song'.split(','),
+      'session_id,difficulty,seed,started_at,duration_s,n_events,n_tamed_5s,control_rate,mean_rt_s,rt_violin,rt_trumpet,rt_cello,rt_sax,rt_piano,outcome_violin,outcome_trumpet,outcome_cello,outcome_sax,outcome_piano,mis_select_rate,mean_confidence,mean_fps,beat_cv,assist_used,input_mode,title,score,max_combo,tutorial_mode,tutorial_s,practice_outcome,feedback_level,score_shown,song,lineup'.split(','),
     );
+  });
+});
+
+describe('選樂手（五選三）', () => {
+  const evPlayers = (s) => s.events.filter((e) => e.event !== 'beat').map((e) => [e.t_ms, e.event, e.player, e.value]);
+
+  it('陣容檢查：剛好三位、不重複、都認得，否則退回預設', () => {
+    expect(normLineup(['sax', 'piano', 'cello'])).toEqual(['sax', 'piano', 'cello']);
+    expect(normLineup('sax-violin-piano')).toEqual(['sax', 'violin', 'piano']);
+    for (const bad of [null, [], ['violin', 'violin', 'cello'], ['violin', 'cello'], ['violin', 'cello', 'guitar'], ['violin', 'cello', 'sax', 'trumpet']]) expect(normLineup(bad)).toEqual(DEFAULT_LINEUP);
+    expect(lineupDefs(['piano', 'violin', 'sax']).map((p) => [p.id, p.zone])).toEqual([['piano', 0], ['violin', 1], ['sax', 2]]);
+  });
+
+  it('預設陣容與不給陣容逐筆相同（舊紀錄、舊挑戰連結不受影響）', () => {
+    const a = runSession({ seed: 42 }, perfect());
+    const b = runSession({ seed: 42, lineup: ['violin', 'trumpet', 'cello'] }, perfect());
+    expect(evPlayers(b)).toEqual(evPlayers(a));
+    expect(b.result.score).toBe(a.result.score);
+  });
+
+  it('叛亂順序跟著位置走：右 → 左 → 中；位置就是點選的順序', () => {
+    const s = new Session({ seed: 42, lineup: ['sax', 'piano', 'violin'] });
+    expect(s.players.map((p) => [p.id, p.zone])).toEqual([['sax', 0], ['piano', 1], ['violin', 2]]);
+    expect(s.script.map((e) => e.player)).toEqual(['violin', 'sax', 'piano']);
+  });
+
+  it('五位都能被完美指揮管好：每種陣容管控率 100%', () => {
+    for (const lineup of [['sax', 'piano', 'cello'], ['piano', 'violin', 'sax'], ['cello', 'sax', 'trumpet']]) {
+      const s = runSession({ seed: 42, lineup }, perfect());
+      expect(s.result.controlRate, lineup.join('-')).toBe(1);
+      expect(s.summary.lineup).toBe(lineup.join('-'));
+    }
+  });
+
+  it('音癡：一直穩穩揮拍管不住，手停住不動才管得住', () => {
+    const lineup = ['violin', 'trumpet', 'sax']; // 音癡在右邊，第一個發難
+    const beatAtHim = runSession({ seed: 42, lineup }, (s, t) => {
+      const ev = s.activeEvent;
+      return ev ? { beating: true, zone: s.player(ev.player).zone } : perfect()(s, t);
+    });
+    expect(beatAtHim.summary.outcome_sax).toBe('timeout');
+    const still = runSession({ seed: 42, lineup }, perfect());
+    expect(still.summary.outcome_sax).toBe('tamed');
+  });
+
+  it('音癡走音時 sour 跟著叛逆值上升，不改速度', () => {
+    const m = new Musician(PLAYERS.find((p) => p.id === 'sax'), mulberry32(1));
+    m.startRebellion({ devMax: 0.2, kJitter: 1 });
+    for (let i = 0; i < 60; i++) m.update(1 / 30, i / 30, { correcting: false });
+    expect(m.sour).toBeGreaterThan(0.8);
+    expect(m.tempoDev).toBe(0);
+    expect(m.gain).toBe(1);
+  });
+
+  it('停下來的樂手：叛逆值過門檻就不出聲；小幅度揮拍叫不回來，揮大才行', () => {
+    const m = new Musician(PLAYERS.find((p) => p.id === 'piano'), mulberry32(1));
+    expect(m.gain).toBe(1);
+    m.startRebellion({ devMax: 0.2, kJitter: 1 });
+    expect(m.resting).toBe(true);
+    expect(m.gain).toBe(0);
+    const lineup = ['violin', 'cello', 'piano'];
+    const small = runSession({ seed: 42, lineup }, (s, t) => {
+      const ev = s.activeEvent;
+      return ev ? { beating: true, amp: 1, zone: s.player(ev.player).zone } : perfect()(s, t);
+    });
+    expect(small.summary.outcome_piano).toBe('timeout');
+    expect(runSession({ seed: 42, lineup }, perfect()).summary.outcome_piano).toBe('tamed');
+  });
+
+  it('教學練習由左邊的樂手示範；沒有小號就沒有慈父型稱號', () => {
+    const s = runSession({ seed: 42, lineup: ['sax', 'cello', 'violin'], tutorial: 'full' }, perfect());
+    expect(s.practice.player).toBe('sax');
+    expect(s.practice.outcome).toBe('tamed');
+    expect(s.result.controlRate).toBe(1);
   });
 });
 
@@ -410,7 +489,15 @@ describe('好友挑戰', () => {
   const c = { song: 'ode', difficulty: 2, seed: 42, score: 12345.6, name: '暴走的小提琴 #03' };
   it('編碼後可還原，分數取整、代號含中文與 # 也沒問題', () => {
     const back = parseChallenge(encodeChallenge(c));
-    expect(back).toEqual({ ...c, score: 12346 });
+    expect(back).toEqual({ ...c, score: 12346, lineup: DEFAULT_LINEUP });
+  });
+  it('陣容編進第 6 段；舊的 5 段連結當作預設陣容；陣容不合法就整個不認', () => {
+    const lineup = ['sax', 'violin', 'piano'];
+    const enc = encodeChallenge({ ...c, lineup });
+    expect(enc.endsWith('.sax-violin-piano')).toBe(true);
+    expect(parseChallenge(enc).lineup).toEqual(lineup);
+    expect(parseChallenge('ode.2.42.100.x').lineup).toEqual(DEFAULT_LINEUP);
+    for (const bad of ['ode.2.42.100.x.sax-sax-cello', 'ode.2.42.100.x.sax-cello', 'ode.2.42.100.x.guitar-violin-cello', 'ode.2.42.100.x.']) expect(parseChallenge(bad)).toBeNull();
   });
   it('網址往返：產生 ?ch= 並可解析', () => {
     const url = challengeUrl('http://127.0.0.1:4173/?mode=x&pid=P01#top', c);
@@ -426,6 +513,8 @@ describe('好友挑戰', () => {
     expect(sameSetup(p, { song: 'ode', difficulty: 2, seed: 42 })).toBe(true);
     expect(sameSetup(p, { song: 'twinkle', difficulty: 2, seed: 42 })).toBe(false);
     expect(sameSetup(null, { song: 'ode', difficulty: 2, seed: 42 })).toBe(false);
+    expect(sameSetup(p, { song: 'ode', difficulty: 2, seed: 42, lineup: ['violin', 'trumpet', 'cello'] })).toBe(true);
+    expect(sameSetup(p, { song: 'ode', difficulty: 2, seed: 42, lineup: ['cello', 'trumpet', 'violin'] })).toBe(false);
     expect(judge(p, 20000)).toBe('win');
     expect(judge(p, 12346)).toBe('tie');
     expect(judge(p, 100)).toBe('lose');

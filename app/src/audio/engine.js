@@ -1,6 +1,6 @@
 import * as Tone from 'tone';
 import { Midi } from '@tonejs/midi';
-import { CFG, PLAYERS } from '../config.js';
+import { CFG, PLAYERS, lineupDefs } from '../config.js';
 import { mulberry32, clamp } from '../core/rng.js';
 import { SONGS, DEFAULT_SONG, songById } from '../core/songs.js';
 import { Scheduler } from './scheduler.js';
@@ -8,6 +8,10 @@ import { Scheduler } from './scheduler.js';
 const BASE = import.meta.env.BASE_URL;
 const PREVIEW_GAIN = 0.7; // 大廳試聽音量（正式演奏約 0.5–1）
 const clamp01 = (x) => clamp(Number(x) || 0, 0, 1);
+const PAN = [-0.45, 0, 0.45]; // 左／中／右
+// 音符 → 頻率（Hz）。用頻率而不是音名：音癡走音的小數半音才不會被四捨五入掉
+const hz = (midi) => Tone.Frequency(midi, 'midi').toFrequency();
+const shift = (note, semi) => (semi ? Tone.Frequency(note).transpose(semi).toFrequency() : note);
 
 // 音訊引擎。
 // 大綱原訂 Tone.Transport + Tone.Part；但「某一位樂手搶拍／拖拍」需要每個聲部有自己的速度，
@@ -24,6 +28,7 @@ export class AudioEngine {
     this.paused = false;
     this.pv = null; // 大廳試聽：{id, sched, players, timer}
     this.pvReq = 0;
+    this.lineup = lineupDefs(); // 目前台上的三位（含 zone）
   }
 
   /** @param onProgress (fraction 0..1, label) 資源載入進度，給開機畫面的進度條 */
@@ -70,22 +75,21 @@ export class AudioEngine {
     ]);
     this.phrases = phrases;
 
-    const mix = { violin: 0.5, trumpet: 0.45, cello: 0.55 }; // 離線算繪實測：三聲部疊加峰值需留餘裕，否則爆音
-    const pan = { violin: -0.45, trumpet: 0, cello: 0.45 };
+    const mix = { violin: 0.5, trumpet: 0.45, cello: 0.55, sax: 0.45, piano: 0.5 }; // 離線算繪實測：三聲部疊加峰值需留餘裕，否則爆音（薩克斯風、鋼琴未算繪實測）
     await Promise.all(
       PLAYERS.map(async (p) => {
         const loaded = () => step(`${p.inst}音色`);
         const gain = new Tone.Gain(mix[p.id]);
-        const panner = new Tone.Panner(pan[p.id]).connect(this.reverb);
+        const panner = new Tone.Panner(0).connect(this.reverb);
         gain.connect(panner);
         let inst = null;
-        if (manifest && manifest[p.id]) {
+        if (manifest && manifest[p.sound]) {
           inst = await new Promise((resolve) => {
             const s = new Tone.Sampler({
-              urls: manifest[p.id],
+              urls: manifest[p.sound],
               baseUrl: `${BASE}samples/`,
               attack: 0.01,
-              release: p.id === 'cello' ? 0.5 : 0.3,
+              release: p.sound === 'piano' ? 0.8 : p.sound === 'cello' ? 0.5 : 0.3,
               onload: () => resolve(s),
               onerror: () => resolve(null),
             });
@@ -96,17 +100,18 @@ export class AudioEngine {
         else {
           // 取樣載入失敗的備援：合成器
           inst = new Tone.PolySynth(Tone.Synth, {
-            oscillator: { type: p.id === 'trumpet' ? 'square8' : 'sawtooth8' },
+            oscillator: { type: p.sound === 'trumpet' || p.sound === 'sax' ? 'square8' : p.sound === 'piano' ? 'triangle8' : 'sawtooth8' },
             envelope: { attack: 0.03, decay: 0.2, sustain: 0.6, release: 0.3 },
             volume: -10,
           });
         }
         inst.connect(gain);
-        this.voices[p.id] = { inst, gain, mix: mix[p.id] };
+        this.voices[p.id] = { inst, gain, panner, mix: mix[p.id] ?? 0.45 };
         loaded();
       }),
     );
     await Promise.all(others);
+    this.setLineup(this.lineup.map((p) => p.id));
 
     this.bell = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'triangle' }, envelope: { attack: 0.002, decay: 0.35, sustain: 0, release: 0.3 } }).connect(this.sfxGain);
     // 音效失敗不該影響遊戲：全部包起來
@@ -136,7 +141,7 @@ export class AudioEngine {
         const ppq = midi.header.ppq;
         const score = {};
         for (const tr of midi.tracks) score[tr.name] = tr.notes.map((n) => ({ b: n.ticks / ppq, d: n.durationTicks / ppq, m: n.midi, v: n.velocity }));
-        for (const p of PLAYERS) if (!score[p.id]) throw new Error(`${id}.mid 缺少音軌 ${p.id}`);
+        for (const p of PLAYERS) if (!score[p.part]) throw new Error(`${id}.mid 缺少音軌 ${p.part}`);
         return { meta, score };
       });
       p.catch(() => this.songs.delete(id));
@@ -167,6 +172,19 @@ export class AudioEngine {
     await this._load(id);
     if (req === this.loadReq) await this._activate(id); // 連按換曲：只有最後一次生效
     return this.songId;
+  }
+
+  /** 換陣容：決定台上是哪三位、各自的左右聲像。開場前、大廳換人時呼叫。 */
+  setLineup(ids) {
+    this.lineup = lineupDefs(ids);
+    for (const p of this.lineup) {
+      const v = this.voices[p.id];
+      if (v) v.panner.pan.rampTo(PAN[p.zone], 0.05);
+    }
+    if (this.pv) this.pv.players = this._pvPlayers();
+  }
+  _pvPlayers() {
+    return this.lineup.map((p) => ({ id: p.id, part: p.part, transpose: p.transpose, rebelling: false, tempoDev: 0, o: 0, improvising: false, sour: 0 }));
   }
 
   /** 使用者音量（設定頁）。各 0..1，可只給其中幾個；與場次控制的音量相乘。 */
@@ -209,7 +227,7 @@ export class AudioEngine {
       // 計時器的間隔不如畫面幀穩定，lookAhead 放寬一點
       const sched = new Scheduler({ score: song.score, meta: song.meta, phrases: null, rng: this.rng, cfg: { ...CFG, lookAhead: 0.2 } });
       sched.restart(t0);
-      const players = PLAYERS.map((p) => ({ id: p.id, rebelling: false, tempoDev: 0, o: 0, improvising: false }));
+      const players = this._pvPlayers();
       const pv = { id, sched, players, bpm: song.meta.bpm, t0, timer: null };
       pv.timer = setInterval(() => this._pvTick(pv), 25);
       this.pv = pv;
@@ -224,7 +242,7 @@ export class AudioEngine {
       const now = Tone.now();
       if (now < pv.t0) return;
       for (const n of pv.sched.update(now, pv.bpm, pv.players)) {
-        this.voices[n.id].inst.triggerAttackRelease(Tone.Frequency(n.midi, 'midi').toNote(), n.dur, n.when, n.vel);
+        this.voices[n.id].inst.triggerAttackRelease(hz(n.midi), n.dur, n.when, n.vel);
       }
     } catch (e) {
       console.warn('試聽', e.message);
@@ -299,14 +317,14 @@ export class AudioEngine {
       v.gain.gain.rampTo(v.mix * p.gain * (session.focus === p.zone ? 1.15 : 0.9), 0.1);
     }
     for (const n of this.sched.update(Tone.now(), session.bpm, session.players)) {
-      this.voices[n.id].inst.triggerAttackRelease(Tone.Frequency(n.midi, 'midi').toNote(), n.dur, n.when, n.vel);
+      this.voices[n.id].inst.triggerAttackRelease(hz(n.midi), n.dur, n.when, n.vel);
     }
   }
 
   // 各聲部目前的拍位（給角色動畫用）
   beatPhase(id) {
     const s = this.pv ? this.pv.sched : this.sched; // 試聽時回傳試聽的拍位，大廳的角色可以跟著動
-    return s ? s.voices[id].pos : 0;
+    return s && s.voices[id] ? s.voices[id].pos : 0;
   }
 
   // ---- 音效 ----
@@ -315,7 +333,7 @@ export class AudioEngine {
     this.master.gain.rampTo(0.9, 0.05);
     const t = Tone.now() + 0.02;
     this.chordUntil = t + 1.5;
-    for (const [id, notes] of Object.entries(this.meta.tutorialChord)) this.voices[id].inst.triggerAttackRelease(notes, 1.4, t, 0.8);
+    for (const p of this.lineup) this.voices[p.id].inst.triggerAttackRelease(this._chordOf(p), 1.4, t, 0.8);
   }
   ding() {
     if (!this.ready) return;
@@ -364,24 +382,29 @@ export class AudioEngine {
     if (!seq) return;
     seq.forEach(([n, d, v], i) => this.bell.triggerAttackRelease(n, d, t + i * 0.07, v));
   }
+  // 這位樂手在教學和弦裡的音（借用聲部的音再移調）
+  _chordOf(p) {
+    return (this.meta.tutorialChord[p.part] || []).map((n) => shift(n, p.transpose));
+  }
   // 教學點名：被點到的樂手自己應一聲
   hello(id) {
-    if (!this.ready || !this.voices[id]) return;
+    const p = this.lineup.find((q) => q.id === id);
+    if (!this.ready || !this.voices[id] || !p) return;
     const t = Tone.now() + 0.02;
     this.master.gain.rampTo(0.8, 0.05);
     this.chordUntil = Math.max(this.chordUntil || 0, t + 0.9);
-    this.voices[id].inst.triggerAttackRelease(this.meta.tutorialChord[id], 0.6, t, 0.8);
+    this.voices[id].inst.triggerAttackRelease(this._chordOf(p), 0.6, t, 0.8);
   }
   // 待機時偶爾失控亂奏
   stray() {
     if (!this.ready || this.pv) return; // 試聽中不亂奏
-    const ids = Object.keys(this.voices);
-    const id = ids[Math.floor(Math.random() * ids.length)];
-    const base = { violin: 76, trumpet: 69, cello: 50 }[id];
+    const p = this.lineup[Math.floor(Math.random() * this.lineup.length)];
+    const id = p.id;
+    const base = { violin: 76, trumpet: 69, cello: 50 }[p.part] + p.transpose;
     const t = Tone.now() + 0.05;
     this.master.gain.rampTo(0.25, 0.05);
     this.chordUntil = t + 0.9;
-    for (let i = 0; i < 3; i++) this.voices[id].inst.triggerAttackRelease(Tone.Frequency(base + [0, 2, 4, 5, 7, 9][Math.floor(Math.random() * 6)], 'midi').toNote(), 0.2, t + i * 0.16, 0.5);
+    for (let i = 0; i < 3; i++) this.voices[id].inst.triggerAttackRelease(hz(base + [0, 2, 4, 5, 7, 9][Math.floor(Math.random() * 6)]), 0.2, t + i * 0.16, 0.5);
     return id;
   }
 }

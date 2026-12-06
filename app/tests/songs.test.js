@@ -232,10 +232,11 @@ describe('Session × 曲目', () => {
     expect(s.bpm).toBeCloseTo(88, 0);
   });
 
-  it('summary 的 song 記下這場的曲目，排在最後一欄', () => {
+  it('summary 的 song 記下這場的曲目，後面只接陣容', () => {
     const s = runSession({ seed: 42, song: 'jingle' }, perfect);
     const keys = Object.keys(s.summary);
-    expect(keys[keys.length - 1]).toBe('song');
+    expect(keys.slice(-2)).toEqual(['song', 'lineup']);
+    expect(s.summary.lineup).toBe('violin-trumpet-cello');
     expect(s.summary.song).toBe('jingle');
     expect(runSession({ seed: 42 }, perfect).summary.song).toBe('ode');
   });

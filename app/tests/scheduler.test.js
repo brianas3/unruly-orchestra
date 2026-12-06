@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import pkg from '@tonejs/midi';
 import { Scheduler } from '../src/audio/scheduler.js';
 import { mulberry32 } from '../src/core/rng.js';
+import { PLAYERS } from '../src/config.js';
 const { Midi } = pkg;
 
 const meta = JSON.parse(fs.readFileSync(new URL('../public/score/ode.meta.json', import.meta.url)));
@@ -24,6 +25,16 @@ describe('樂譜', () => {
     expect(Object.keys(score).sort()).toEqual(['cello', 'trumpet', 'violin']);
     expect(Math.max(...score.violin.map((n) => n.b + n.d))).toBeLessThanOrEqual(64);
     expect(score.violin.slice(0, 4).map((n) => n.m)).toEqual([78, 78, 79, 81]); // F#5 F#5 G5 A5
+  });
+  it('五位樂手：取樣都在 manifest 裡且檔案存在，借用的聲部在 MIDI 裡', () => {
+    const manifest = JSON.parse(fs.readFileSync(new URL('../public/samples/manifest.json', import.meta.url)));
+    for (const p of PLAYERS) {
+      expect(manifest[p.sound], p.id).toBeTruthy();
+      expect(Object.keys(manifest[p.sound]).length, p.id).toBeGreaterThanOrEqual(10);
+      for (const f of Object.values(manifest[p.sound])) expect(fs.existsSync(new URL(`../public/samples/${f}`, import.meta.url)), f).toBe(true);
+      expect(score[p.part], p.id).toBeTruthy();
+    }
+    expect(new Set(PLAYERS.map((p) => p.sound)).size).toBe(5); // 五位各有自己的音色
   });
   it('樂句庫：每個和弦 100 段，每段剛好填滿 1 小節', () => {
     for (const ch of ['D', 'A']) {
@@ -89,6 +100,25 @@ describe('Scheduler', () => {
     expect(improv.length).toBeGreaterThan(scoreNotes.length * 1.5);
     const allowed = new Set(score.trumpet.map((n) => n.m));
     expect(scoreNotes.every((n) => allowed.has(n.midi))).toBe(true);
+  });
+
+  it('借用聲部＋移調：薩克斯風吹小提琴聲部低八度，鋼琴彈大提琴聲部高八度', () => {
+    const s = mk();
+    const out = run(s, [player('violin'), player('sax', { part: 'violin', transpose: -12 }), player('piano', { part: 'cello', transpose: 12 }), player('cello')], { seconds: 4 });
+    const pitches = (id) => out.filter((n) => n.id === id).map((n) => n.midi);
+    expect(pitches('sax')).toEqual(pitches('violin').map((m) => m - 12));
+    expect(pitches('piano')).toEqual(pitches('cello').map((m) => m + 12));
+    expect(s.voices.sax.pos).toBeCloseTo(s.voices.violin.pos, 5);
+  });
+
+  it('音癡走音：sour 越大越常偏離樂譜的音高，速度不變', () => {
+    const go = (sour) => run(mk(), [player('violin'), player('sax', { part: 'violin', sour })], { seconds: 8 }).filter((n) => n.id === 'sax');
+    const clean = go(0);
+    const bad = go(1);
+    expect(bad.map((n) => n.when)).toEqual(clean.map((n) => n.when));
+    const off = bad.filter((n, i) => Math.abs(n.midi - clean[i].midi) > 0.3).length;
+    expect(off / bad.length).toBeGreaterThan(0.4);
+    expect(clean.every((n) => Number.isInteger(n.midi))).toBe(true);
   });
 
   it('跟著指揮變速', () => {

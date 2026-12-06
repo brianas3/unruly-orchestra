@@ -1,14 +1,16 @@
-import { CFG, PLAYERS, TITLES, LINES } from '../config.js';
+import { CFG, TITLES, LINES, PLAYERS, lineupDefs, normLineup } from '../config.js';
 import { mulberry32, clamp } from './rng.js';
 import { Musician } from './musician.js';
 import { songById, DEFAULT_SONG } from './songs.js';
 
 // 固定叛亂腳本：順序與時間點不隨機；seed 只決定偏離幅度與回復速率。
-export function buildScript({ seed, trumpet = true, cfg = CFG }) {
+export function buildScript({ seed, trumpet = true, lineup, cfg = CFG }) {
   const rng = mulberry32(seed);
-  // 教學結束時手停在左邊（小提琴），所以第一起由右邊的大提琴發難：
+  const [left, mid, right] = normLineup(lineup);
+  // 教學結束時手停在左邊，所以第一起由右邊的樂手發難、再換左邊、最後中間：
   // 每一起叛亂都需要指揮「移動手」才能管，避免手剛好停在原地就自動過關。
-  const order = trumpet ? ['cello', 'violin', 'trumpet'] : ['cello', 'violin', 'cello'];
+  // trumpet=0（除錯用）：中間是小號時，第三起改由右邊再叛亂一次。
+  const order = trumpet || mid !== 'trumpet' ? [right, left, mid] : [right, left, right];
   return order.map((player, i) => ({
     index: i,
     player,
@@ -20,20 +22,22 @@ export function buildScript({ seed, trumpet = true, cfg = CFG }) {
 
 // 一場 60 秒的遊戲。純邏輯：不碰 DOM、不碰音訊，方便用模擬指揮做單元測試。
 export class Session {
-  constructor({ seed = 42, difficulty = 2, trumpet = true, inputMode = 'camera', tutorial = 'short', feedback = 'rich', social = false, song = DEFAULT_SONG, tutorialOnly = false, cfg = CFG } = {}) {
+  constructor({ seed = 42, difficulty = 2, trumpet = true, lineup, inputMode = 'camera', tutorial = 'short', feedback = 'rich', social = false, song = DEFAULT_SONG, tutorialOnly = false, cfg = CFG } = {}) {
     // 曲目只決定目標速度（與音訊引擎播哪份樂譜）；叛亂腳本的時間點、計分都不看曲目。
     // 預設曲的速度就是 CFG.scoreBpm，所以 cfg 原封不動；其他曲子用一份覆寫 scoreBpm 的副本。
     const sg = songById(song);
     this.song = sg.id;
     cfg = cfg.scoreBpm === sg.bpm ? cfg : { ...cfg, scoreBpm: sg.bpm };
     this.cfg = cfg;
-    this.opts = { seed, difficulty, trumpet, inputMode, tutorial, feedback, social, song: sg.id, tutorialOnly };
+    lineup = normLineup(lineup);
+    this.lineup = lineup;
+    this.opts = { seed, difficulty, trumpet, lineup, inputMode, tutorial, feedback, social, song: sg.id, tutorialOnly };
     const d = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     this.id = `S${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}-${Math.floor(Math.random() * 46656).toString(36).padStart(3, '0')}`;
     this.startedAt = d.toISOString();
-    this.players = PLAYERS.map((p, i) => new Musician(p, mulberry32(seed * 7919 + i + 1), cfg));
-    this.script = buildScript({ seed, trumpet, cfg }).map((e) => ({
+    this.players = this._newPlayers();
+    this.script = buildScript({ seed, trumpet, lineup, cfg }).map((e) => ({
       ...e,
       state: 'pending', // pending → announced → active → done
       onsetT: null,
@@ -72,6 +76,11 @@ export class Session {
     this.result = null;
     this.stat = { beats: [], conf: 0, confN: 0, fps: 0, fpsN: 0, focusChanges: 0, wrongFocus: 0 };
     this.log('session_start');
+  }
+
+  // 種子依位置（左中右）而定：預設陣容與 v1.5 以前逐筆相同
+  _newPlayers() {
+    return lineupDefs(this.lineup).map((p, i) => new Musician(p, mulberry32(this.opts.seed * 7919 + i + 1), this.cfg));
   }
 
   player(id) {
@@ -265,10 +274,10 @@ export class Session {
     return 1 + Math.min(this.combo, this.cfg.comboCap) / 8;
   }
 
-  // 教學練習：小提琴假叛亂一次，讓玩家在正式計分前體驗「移過去＋穩穩揮」。
+  // 教學練習：左邊的樂手假叛亂一次，讓玩家在正式計分前體驗「移過去＋照他的毛病管他」。
   // 不寫 rebel_start／tamed 事件（改用 practice_*），分析腳本不會把它算進指標。
   _startPractice() {
-    const p = this.player('violin');
+    const p = this.players.find((q) => q.zone === 0);
     this.practice = { player: p.id, onsetT: this.t, endT: null, outcome: null };
     p.startRebellion({ devMax: this.cfg.practiceDev, kJitter: 1 });
     this.playing = true;
@@ -294,7 +303,7 @@ export class Session {
     if (this.opts.tutorialOnly) return this._exitTutorial();
     // 練習後換一組全新的樂手（同 seed）：r、c、OU 雜訊都與沒練習時一致
     if (this.practice) {
-      this.players = PLAYERS.map((p, i) => new Musician(p, mulberry32(this.opts.seed * 7919 + i + 1), this.cfg));
+      this.players = this._newPlayers();
       // 完整教學較長：教學中手離開過而進了輔助模式，不該拖累整場正式演奏。手若還是不在，3 秒後會再進一次。
       if (this.assist) {
         this.assist = false;
@@ -316,7 +325,10 @@ export class Session {
     if (!inp.present) return this.assist; // 輔助模式：偵測不到也會慢慢自己回來
     if (this.focus !== p.zone) return false;
     if (this.assist) return true; // 輔助模式：選對聲部就算
-    if (p.id === 'cello') return inp.raised || (inp.beating && (inp.amp || 0) >= 1.6); // 抬手或大動作把它叫醒
+    const big = inp.beating && (inp.amp || 0) >= this.cfg.cueAmp;
+    if (p.tame === 'wake') return inp.raised || big; // 抬手或大動作把它叫醒
+    if (p.tame === 'cue') return big; // 揮大一點，提示他該進來了
+    if (p.tame === 'still') return !inp.beating && (inp.stillFor ?? Infinity) >= this.cfg.stillAfter; // 手停住，讓他聽清楚
     return inp.steady;
   }
 
@@ -424,12 +436,8 @@ export class Session {
       n_tamed_5s: tamed5,
       control_rate: f(controlRate),
       mean_rt_s: rts.length ? f(rts.reduce((x, y) => x + y, 0) / rts.length) : '',
-      rt_violin: by('violin', (e) => f(e.correctT)),
-      rt_cello: by('cello', (e) => f(e.correctT)),
-      rt_trumpet: by('trumpet', (e) => f(e.correctT)),
-      outcome_violin: by('violin', (e) => e.outcome),
-      outcome_cello: by('cello', (e) => e.outcome),
-      outcome_trumpet: by('trumpet', (e) => e.outcome),
+      ...Object.fromEntries(PLAYERS.map((p) => [`rt_${p.id}`, by(p.id, (e) => f(e.correctT))])),
+      ...Object.fromEntries(PLAYERS.map((p) => [`outcome_${p.id}`, by(p.id, (e) => e.outcome)])),
       mis_select_rate: this.stat.focusChanges ? f(this.stat.wrongFocus / this.stat.focusChanges) : '',
       mean_confidence: this.stat.confN ? f(this.stat.conf / this.stat.confN) : '',
       mean_fps: this.stat.fpsN ? f(this.stat.fps / this.stat.fpsN, 1) : '',
@@ -444,7 +452,8 @@ export class Session {
       practice_outcome: this.practice ? this.practice.outcome || '' : '',
       feedback_level: this.opts.feedback,
       score_shown: this.opts.social ? 1 : 0,
-      song: this.song, // v1.2：一律排在最後一欄
+      song: this.song, // v1.2
+      lineup: this.lineup.join('-'), // v1.6：左-中-右，一律排在最後一欄
     };
     this.log('session_end', '', f(controlRate));
     this.playing = false;

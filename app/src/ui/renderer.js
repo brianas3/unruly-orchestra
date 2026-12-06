@@ -1,4 +1,4 @@
-import { PLAYERS, CFG } from '../config.js';
+import { CFG, lineupDefs, hintFor } from '../config.js';
 import { HAND_EDGES } from '../vision/hands.js';
 
 const FONT = "'PingFang TC','Noto Sans TC','Microsoft JhengHei','Heiti TC',system-ui,sans-serif";
@@ -27,6 +27,7 @@ export class Renderer {
     this.pos = {}; // 各樂手的螢幕座標
     this.cursorXY = null;
     this.lastT = 0;
+    this.defs = lineupDefs(); // 台上三位（含 zone）；鏡頭小窗的區域名稱也看這個
     this.resize();
     addEventListener('resize', () => this.resize());
   }
@@ -105,7 +106,7 @@ export class Renderer {
   }
 
   /**
-   * @param v {mode, session, phases:{id:beatPos}, hand, tSec, ui, stageShift, stageScale, dim}
+   * @param v {mode, session, lineup, phases:{id:beatPos}, hand, tSec, ui, stageShift, stageScale, dim}
    */
   draw(v) {
     const { ctx, w, h } = this;
@@ -160,8 +161,11 @@ export class Renderer {
       ctx.fill();
     }
 
-    PLAYERS.forEach((def, i) => {
-      const p = sess ? sess.players[i] : null;
+    // 有場次就畫場上的樂手（Musician 帶著自己的定義與 zone）；大廳畫目前選的陣容
+    const defs = sess ? sess.players : lineupDefs(v.lineup);
+    this.defs = defs;
+    defs.forEach((def, i) => {
+      const p = sess ? def : null;
       const x = xs[i];
       const y = ys[i];
       const focused = !!sess && sess.focus === def.zone;
@@ -171,6 +175,7 @@ export class Renderer {
         c: p ? p.c : 0.5,
         mood: p ? p.mood : 'sleepy',
         rebelling: p ? p.rebelling : false,
+        resting: p ? p.resting : false,
         correcting: p ? p.correcting : false,
         focused: lobbyish ? false : focused,
         phase: v.phases ? v.phases[def.id] : 0,
@@ -305,6 +310,29 @@ export class Renderer {
 
     this.face(def, bx, by - R * 0.15, R, st);
     this.instrument(def, bx, by + R * 0.55, R, st);
+    // 音癡走音中：頭上飄著歪掉的音符
+    if (def.quirk === 'sour' && st.rebelling && !st.correcting) {
+      ctx.font = `800 ${R * 0.42}px ${FONT}`;
+      ctx.textAlign = 'center';
+      for (let k = 0; k < 2; k++) {
+        const ph = (st.t * 0.8 + k * 0.5) % 1;
+        ctx.save();
+        ctx.globalAlpha = (1 - ph) * Math.min(1, st.r * 2);
+        ctx.translate(bx + (k ? -1 : 1) * R * (0.75 + 0.2 * ph), by - R * (0.7 + 0.6 * ph));
+        ctx.rotate(Math.sin(st.t * 7 + k * 2) * 0.6);
+        ctx.fillStyle = k ? '#ff9f43' : RED;
+        ctx.fillText(k ? '♫' : '♪', 0, 0);
+        ctx.restore();
+      }
+    }
+    // 停下來的樂手：頭上一串「……」
+    if (st.resting) {
+      ctx.font = `800 ${R * 0.5}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      const n = 1 + (Math.floor(st.t * 2.5) % 3);
+      ctx.fillText('.'.repeat(n).padEnd(3, ' '), bx + R * 0.85, by - R * 0.75);
+    }
 
     // 名牌
     ctx.font = `700 ${20 * s}px ${FONT}`;
@@ -366,7 +394,7 @@ export class Renderer {
     }
     // 意圖泡泡
     if (st.bubble) this.bubble(x, topY - 26 * s, st.bubble.text, s, st.bubble.good ? GREEN : '#fff', def.name);
-    else if (st.hint) this.bubble(x, topY - 26 * s, '👉 ' + hintOf(def.id), s, '#ffe9a8');
+    else if (st.hint) this.bubble(x, topY - 26 * s, '👉 ' + hintFor(def), s, '#ffe9a8');
     else if (st.mood === 'sleepy' && !st.stray) {
       ctx.font = `700 ${26 * s}px ${FONT}`;
       ctx.fillStyle = 'rgba(255,255,255,0.6)';
@@ -387,9 +415,12 @@ export class Renderer {
   face(def, x, y, R, st) {
     const { ctx } = this;
     const ex = R * 0.32;
-    const sleepy = st.mood === 'sleepy' || (def.id === 'cello' && st.rebelling && !st.correcting);
-    const angry = def.id === 'violin' && st.rebelling && !st.correcting;
-    const shades = def.id === 'trumpet' && (st.mood === 'tamed' || (st.rebelling && !st.correcting));
+    const wild = st.rebelling && !st.correcting;
+    const sleepy = st.mood === 'sleepy' || (def.quirk === 'drag' && wild);
+    const angry = def.quirk === 'rush' && wild;
+    const shades = def.quirk === 'solo' && (st.mood === 'tamed' || wild);
+    const singing = def.quirk === 'sour' && wild; // 陶醉地閉眼、張大嘴（自己覺得唱得很好）
+    const blank = st.resting && !st.correcting; // 放空：小黑點眼、一字嘴
     ctx.lineCap = 'round';
     ctx.strokeStyle = '#1a1420';
     ctx.fillStyle = '#1a1420';
@@ -401,6 +432,18 @@ export class Renderer {
       ctx.moveTo(x - ex, y - R * 0.25);
       ctx.lineTo(x + ex, y - R * 0.25);
       ctx.stroke();
+    } else if (singing && !st.stray) {
+      for (const d of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(x + d * ex, y - R * 0.14, R * 0.12, 1.15 * Math.PI, 1.85 * Math.PI);
+        ctx.stroke();
+      }
+    } else if (blank && !st.stray) {
+      for (const d of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(x + d * ex, y - R * 0.24, R * 0.05, 0, 7);
+        ctx.fill();
+      }
     } else if (sleepy && !st.stray) {
       for (const d of [-1, 1]) {
         ctx.beginPath();
@@ -429,7 +472,11 @@ export class Renderer {
     // 嘴
     ctx.beginPath();
     if (st.mood === 'tamed') ctx.arc(x, y + R * 0.08, R * 0.2, 0.1 * Math.PI, 0.9 * Math.PI);
-    else if (angry || st.stray) ctx.ellipse(x, y + R * 0.18, R * 0.1, R * 0.12, 0, 0, 7);
+    else if (singing) ctx.ellipse(x, y + R * 0.2, R * 0.13, R * (0.12 + 0.05 * Math.abs(Math.sin(st.t * 6))), Math.sin(st.t * 3) * 0.3, 0, 7);
+    else if (blank) {
+      ctx.moveTo(x - R * 0.1, y + R * 0.16);
+      ctx.lineTo(x + R * 0.1, y + R * 0.16);
+    } else if (angry || st.stray) ctx.ellipse(x, y + R * 0.18, R * 0.1, R * 0.12, 0, 0, 7);
     else if (sleepy) ctx.ellipse(x, y + R * 0.18, R * 0.07, R * 0.05 + Math.abs(Math.sin(st.t)) * R * 0.05, 0, 0, 7);
     else ctx.arc(x, y + R * 0.1, R * 0.12, 0.15 * Math.PI, 0.85 * Math.PI);
     ctx.stroke();
@@ -446,7 +493,71 @@ export class Renderer {
     ctx.save();
     ctx.translate(x, y);
     const swing = st.playing || st.stray ? Math.sin(st.phase * Math.PI * 2 + (st.stray ? st.t * 30 : 0)) : 0;
-    if (def.id === 'trumpet') {
+    if (def.quirk === 'stop') {
+      // 鋼琴：身前一排琴鍵，跟著拍子輪流按下；停下來時琴蓋闔上、整排變暗
+      const w = R * 1.7;
+      const h = R * 0.42;
+      const top = -R * 0.05;
+      ctx.fillStyle = '#2a1d2e';
+      this.rr(-w / 2 - R * 0.06, top - R * 0.12, w + R * 0.12, h + R * 0.24, R * 0.08);
+      ctx.fill();
+      const n = 9;
+      const kw = w / n;
+      const down = st.playing && !st.resting ? Math.floor((((st.phase % 1) + 1) % 1) * 4) * 2 : -1;
+      for (let k = 0; k < n; k++) {
+        ctx.fillStyle = st.resting ? '#8c8496' : k === down ? '#ffe9a8' : '#f7f3ea';
+        ctx.fillRect(-w / 2 + k * kw + 1, top, kw - 2, h);
+      }
+      ctx.fillStyle = '#1a1420';
+      for (const k of [1, 2, 4, 5, 6, 8]) ctx.fillRect(-w / 2 + k * kw - kw * 0.28, top, kw * 0.56, h * 0.58);
+      if (st.resting) {
+        ctx.fillStyle = 'rgba(42,29,46,0.85)'; // 琴蓋
+        this.rr(-w / 2 - R * 0.06, top - R * 0.12, w + R * 0.12, h * 0.75, R * 0.08);
+        ctx.fill();
+      }
+    } else if (def.quirk === 'sour') {
+      // 薩克斯風：金色彎管＋上翹的喇叭口；走音時跟著搖頭晃腦
+      ctx.rotate(-0.25 + (st.rebelling && !st.correcting ? Math.sin(st.t * 4) * 0.25 * st.r : 0) + swing * 0.04);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const tube = () => {
+        ctx.beginPath();
+        ctx.moveTo(-R * 0.55, -R * 0.75);
+        ctx.lineTo(-R * 0.25, -R * 0.55);
+        ctx.lineTo(-R * 0.15, R * 0.15);
+        ctx.quadraticCurveTo(-R * 0.1, R * 0.5, R * 0.25, R * 0.42);
+        ctx.lineTo(R * 0.45, R * 0.05);
+      };
+      ctx.strokeStyle = '#7a5a00';
+      ctx.lineWidth = R * 0.24;
+      tube();
+      ctx.stroke();
+      ctx.strokeStyle = '#ffd866';
+      ctx.lineWidth = R * 0.17;
+      tube();
+      ctx.stroke();
+      ctx.fillStyle = '#ffd866'; // 喇叭口
+      ctx.strokeStyle = '#7a5a00';
+      ctx.lineWidth = R * 0.03;
+      ctx.beginPath();
+      ctx.moveTo(R * 0.33, R * 0.08);
+      ctx.lineTo(R * 0.4, -R * 0.25);
+      ctx.lineTo(R * 0.72, -R * 0.12);
+      ctx.lineTo(R * 0.55, R * 0.12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#7a5a00'; // 按鍵
+      for (let k = 0; k < 3; k++) {
+        ctx.beginPath();
+        ctx.arc(-R * 0.19 + k * R * 0.015, -R * 0.35 + k * R * 0.18, R * 0.04, 0, 7);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#1a1420'; // 吹嘴
+      ctx.beginPath();
+      ctx.arc(-R * 0.58, -R * 0.77, R * 0.06, 0, 7);
+      ctx.fill();
+    } else if (def.quirk === 'solo') {
       ctx.rotate(-0.12 - (st.rebelling ? 0.35 * st.r : 0));
       ctx.fillStyle = '#ffd866';
       ctx.strokeStyle = '#7a5a00';
@@ -464,7 +575,7 @@ export class Renderer {
       ctx.stroke();
       for (let k = 0; k < 3; k++) ctx.fillRect(-R * 0.35 + k * R * 0.2, -R * 0.26 + (swing > 0.3 && k === 1 ? R * 0.06 : 0), R * 0.1, R * 0.18);
     } else {
-      const big = def.id === 'cello';
+      const big = def.sound === 'cello';
       const k = big ? 1.25 : 0.8;
       ctx.rotate(big ? 0.1 : -0.7);
       ctx.fillStyle = big ? '#8a4b22' : '#b5651d';
@@ -741,7 +852,7 @@ export class Renderer {
     // 三區各是誰
     c.font = `700 ${Math.round(H * 0.07)}px ${FONT}`;
     c.textAlign = 'center';
-    PLAYERS.forEach((p) => {
+    this.defs.forEach((p) => {
       c.fillStyle = p.zone === zone ? GOLD : 'rgba(255,255,255,0.75)';
       c.fillText(p.name, (W * (p.zone + 0.5)) / 3, H * 0.1);
     });
@@ -756,5 +867,3 @@ export class Renderer {
   }
 }
 
-import { LINES } from '../config.js';
-const hintOf = (id) => LINES[id].hint;

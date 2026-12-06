@@ -37,5 +37,32 @@
     "F5": "trumpet/F5.m4a",
     "A5": "trumpet/A5.m4a",
     "C6": "trumpet/C6.m4a"
+  },
+  "piano": {
+    "F2": "piano/F2.wav",
+    "A2": "piano/A2.wav",
+    "C#3": "piano/Cs3.wav",
+    "F3": "piano/F3.wav",
+    "A3": "piano/A3.wav",
+    "C#4": "piano/Cs4.wav",
+    "F4": "piano/F4.wav",
+    "A4": "piano/A4.wav",
+    "C#5": "piano/Cs5.wav",
+    "F5": "piano/F5.wav",
+    "A5": "piano/A5.wav"
+  },
+  "sax": {
+    "C#3": "sax/Cs3.wav",
+    "E3": "sax/E3.wav",
+    "G3": "sax/G3.wav",
+    "A#3": "sax/As3.wav",
+    "C#4": "sax/Cs4.wav",
+    "E4": "sax/E4.wav",
+    "G4": "sax/G4.wav",
+    "A#4": "sax/As4.wav",
+    "C#5": "sax/Cs5.wav",
+    "E5": "sax/E5.wav",
+    "G5": "sax/G5.wav",
+    "G#5": "sax/Gs5.wav"
   }
 }

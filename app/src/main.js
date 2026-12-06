@@ -1,4 +1,4 @@
-import { CFG, PLAYERS } from './config.js';
+import { CFG, PLAYERS, SIDES, LINES, normLineup, playerDef, hintFor } from './config.js';
 import { Session } from './core/session.js';
 import { BeatDetector } from './gesture/beat.js';
 import { ZoneSelector } from './gesture/zone.js';
@@ -19,6 +19,7 @@ const opts = {
   seed: Number(qs.get('seed')) || 42,
   trumpet: qs.get('trumpet') !== '0',
   song: songById(qs.get('song') || DEFAULT_SONG).id,
+  lineup: qs.get('lineup') ? normLineup(qs.get('lineup')) : null, // 沒給就用大廳存的陣容（見 lobby.js）
   click: true,
   reduceFlash: false,
 };
@@ -27,12 +28,13 @@ opts.tutorial = tutExplicit ? qs.get('tut') : 'full';
 opts.feedback = ['rich', 'basic'].includes(qs.get('fb')) ? qs.get('fb') : 'rich';
 let social = true;
 const board = new Leaderboard();
-// 好友挑戰：?ch=曲目.難度.種子.分數.代號
+// 好友挑戰：?ch=曲目.難度.種子.分數.代號[.陣容]
 const challenge = parseChallenge(qs.get('ch'));
 if (challenge) {
   opts.song = challenge.song;
   opts.difficulty = challenge.difficulty;
   opts.seed = challenge.seed;
+  opts.lineup = challenge.lineup;
 }
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
@@ -84,12 +86,13 @@ const lobby = createLobby({
   onSongChange: async (id) => {
     if (audio.ready) await audio.loadSong(id);
   },
+  onLineupChange: (ids) => audio.setLineup(ids),
   toast,
   confirm: confirmDialog,
 });
 lobby.bind();
 lobby.setSong(opts.song);
-if (challenge) toast(`${challenge.name} 向你挑戰《${songById(challenge.song).title}》：${challenge.score.toLocaleString()} 分，你超得過嗎？`, 'ok');
+if (challenge) toast(`${challenge.name} 向你挑戰《${songById(challenge.song).title}》（${challenge.lineup.map((id) => playerDef(id).name).join('、')}）：${challenge.score.toLocaleString()} 分，你超得過嗎？`, 'ok');
 
 function setBodyMode(mode) {
   app.mode = mode;
@@ -106,6 +109,7 @@ async function boot(useMouse) {
   $('bootErr').textContent = '';
   try {
     await audio.init();
+    audio.setLineup(opts.lineup);
     lobby.applyVolumes();
     await audio.loadSong(lobby.song);
   } catch (e) {
@@ -274,6 +278,8 @@ async function goIdle() {
 
 async function startSession({ tutorialOnly = false } = {}) {
   opts.song = lobby.song;
+  opts.lineup = normLineup(opts.lineup);
+  audio.setLineup(opts.lineup);
   beatDet.reset();
   social = !tutorialOnly;
   if (!tutExplicit && !opts._tutLocked) opts.tutorial = social ? 'full' : 'short';
@@ -447,15 +453,20 @@ function readInput(now) {
   const steady = beatDet.isSteady(now, cv);
   const beating = beatDet.isBeating(now);
   const ch = s ? s.challenge : null;
-  app.meterKind = ch && ch.player === 'cello' ? 'amp' : 'steady';
+  const tame = ch ? s.player(ch.player).tame : 'steady';
+  app.meterKind = tame === 'wake' || tame === 'cue' ? 'amp' : tame === 'still' ? 'still' : 'steady';
   let q = 0;
-  if (hand.present && app.meterKind === 'amp') q = hand.raised ? 1 : beating ? clamp((beatDet.amp / 2 / 1.6) * 0.5, 0, 1) : 0;
+  if (hand.present && app.meterKind === 'amp') q = hand.raised && tame === 'wake' ? 1 : beating ? clamp((beatDet.amp / 2 / CFG.cueAmp) * 0.5, 0, 1) : 0;
+  else if (hand.present && app.meterKind === 'still') q = beating ? 0.1 : clamp(0.5 + (now - app.stillSince) / CFG.stillAfter / 2, 0.5, 1);
   else if (hand.present && beating) {
     const n = beatDet.intervals.length;
     q = n < 3 ? 0.12 * (n + 1) : clamp(1 - (0.5 * beatDet.cv) / cv, 0, 1);
     q = steady ? Math.max(q, 0.52) : Math.min(q, 0.48);
   }
   app.meter += (q - app.meter) * 0.25;
+  // 手停住多久了（音癡用）：有手、沒在揮拍才開始算
+  if (!hand.present || beating) app.stillSince = null;
+  else if (app.stillSince === null || app.stillSince === undefined) app.stillSince = now;
   return {
     present: !!hand.present && !app.forceAssistAbsent,
     beat,
@@ -465,6 +476,7 @@ function readInput(now) {
     beating,
     zone: zoneSel.zone,
     raised: !!hand.raised,
+    stillFor: app.stillSince === null || app.stillSince === undefined ? 0 : now - app.stillSince,
     hold: app.fistSince !== null && now - app.fistSince >= 1,
     confidence: hand.confidence ?? 0,
     fps: hand.fps || 0,
@@ -489,7 +501,7 @@ function frameBody() {
 
   if (app.mode === 'boot') {
     dwell.reset();
-    renderer.draw({ mode: 'boot', session: null, phases, tSec: now, ui: { reduceFlash: opts.reduceFlash } });
+    renderer.draw({ mode: 'boot', session: null, lineup: opts.lineup, phases, tSec: now, ui: { reduceFlash: opts.reduceFlash } });
     return;
   }
 
@@ -508,7 +520,7 @@ function frameBody() {
       }
     }
     audio.update(null);
-    renderer.draw({ mode: 'lobby', session: null, phases, hand: app.hand, tSec: now, ui: { reduceFlash: opts.reduceFlash } });
+    renderer.draw({ mode: 'lobby', session: null, lineup: opts.lineup, phases, hand: app.hand, tSec: now, ui: { reduceFlash: opts.reduceFlash } });
     return;
   }
 
@@ -534,10 +546,10 @@ function frameBody() {
     steady: inp.steady,
     meter: idle ? 0 : app.meter,
     raise: idle && !app.needClear ? clamp(app.raiseT / raiseNeed(), 0, 1) : null,
-    cursorLabel: idle ? (app.raiseT > 0 ? '保持…' : '') : app.meterKind === 'steady' && inp.steady ? '穩！' : '',
+    cursorLabel: idle ? (app.raiseT > 0 ? '保持…' : '') : app.meterKind === 'steady' && inp.steady ? '穩！' : app.meterKind === 'still' && app.meter >= 0.5 ? '停！' : '',
     reduceFlash: opts.reduceFlash,
   };
-  renderer.draw({ mode: app.mode, session: app.mode === 'boot' ? null : app.session, phases, hand: app.hand, tSec: now, ui });
+  renderer.draw({ mode: app.mode, session: app.mode === 'boot' ? null : app.session, lineup: opts.lineup, phases, hand: app.hand, tSec: now, ui });
   if (!$('cam').classList.contains('hidden')) renderer.drawCam(app.mouse ? null : $('video'), app.hand, zoneSel.zone, !app.mouse && app.mode === 'session' && !inp.present, ui.rich);
   if (app.mode === 'session') {
     drawLive(inp);
@@ -561,12 +573,13 @@ function drawLive(inp) {
   }
   if (s.opts.feedback !== 'rich') return;
   const amp = app.meterKind === 'amp';
-  const lbl = amp ? '力道' : '穩定度';
+  const still = app.meterKind === 'still';
+  const lbl = amp ? '力道' : still ? '靜止' : '穩定度';
   if ($('meterLbl').textContent !== lbl) $('meterLbl').textContent = lbl;
   $('meterFill').style.transform = `scaleX(${app.meter.toFixed(3)})`;
   const ok = app.meter >= 0.5;
   $('meter').classList.toggle('ok', ok);
-  const msg = !inp.present ? '找不到手' : ok ? (amp ? '夠大！' : '很穩！') : inp.beating ? (amp ? '還不夠' : '還不夠穩') : '開始揮拍';
+  const msg = !inp.present ? '找不到手' : still ? (ok ? '停住了！' : '手先停下來') : ok ? (amp ? '夠大！' : '很穩！') : inp.beating ? (amp ? '還不夠' : '還不夠穩') : '開始揮拍';
   if ($('meterMsg').textContent !== msg) $('meterMsg').textContent = msg;
 }
 
@@ -657,19 +670,22 @@ function tickSession(now, inp) {
   else if (s.phase === 'tutorial1') setText('① 上下揮動你的手', app.mouse ? '上下移動滑鼠，或按空白鍵' : '像指揮一樣打拍子，樂團就會出聲');
   else if (s.phase === 'tutorial2' && full) {
     const p = s.players.find((q) => q.zone === s.tutTarget);
-    setText(`② 把手移到${['左邊', '中間', '右邊'][p.zone]}`, `點名${p.inst}「${p.name}」——移到誰那邊，就是在管誰`);
-  } else if (s.phase === 'tutorial2') setText('② 把手移到左邊', '點名小提琴「阿急」——移到誰那邊，就是在管誰');
-  else if (s.phase === 'tutorial3') {
+    setText(`② 把手移到${SIDES[p.zone]}`, `點名${p.inst}「${p.name}」——移到誰那邊，就是在管誰`);
+  } else if (s.phase === 'tutorial2') {
+    const p = s.players[0];
+    setText('② 把手移到左邊', `點名${p.inst}「${p.name}」——移到誰那邊，就是在管誰`);
+  } else if (s.phase === 'tutorial3') {
     const pr = s.practice;
+    const p = s.player(pr.player);
     if (pr.endT !== null) setText(pr.outcome === 'tamed' ? '就是這樣！正式開始' : '沒關係，正式開始！', '誰的紅條冒出來，就移過去管他');
-    else if (s.player(pr.player).correcting) setText('③ 很好，保持住！', '紅條正在下降');
-    else setText('③ 練習：阿急搶拍了！', '手留在左邊穩穩揮拍，把紅條壓下去');
+    else if (p.correcting) setText('③ 很好，保持住！', '紅條正在下降');
+    else setText(`③ 練習：${p.name}${LINES[p.id].trouble}`, `${hintFor(p)}，把紅條壓下去`);
   } else if (s.phase === 'finale') setText('大動作，推向高潮！', '');
   else if (inp.hold) setText('全團停止！', '放開拳頭繼續');
   else if (ev) {
     const p = s.player(ev.player);
     if (p.correcting) setText(`${p.name} 正在聽你的！`, '保持住');
-    else setText(`${p.name} 不聽話了！`, '誰亂跑，就把手移過去管他');
+    else setText(`${p.name} ${LINES[p.id].trouble}`, '誰亂跑，就把手移過去管他');
   } else if (s.playTime < CFG.warmup - CFG.announceLead) setText('很好！樂團跟著你的拍子', '揮快就快、揮慢就慢');
   else setText('穩穩地揮拍', '');
 }
@@ -693,7 +709,7 @@ function showResult(now) {
   $('comments').replaceChildren(
     ...r.comments.map((c) => {
       const li = document.createElement('li');
-      li.style.setProperty('--c', PLAYERS.find((p) => p.id === c.player).color);
+      li.style.setProperty('--c', playerDef(c.player).color);
       const b = document.createElement('b');
       b.textContent = c.name;
       li.append(b, c.text);
@@ -719,7 +735,7 @@ function showResult(now) {
       b.textContent = res.entry.name;
       $('nick').replaceChildren('你的代號 ', b, `　第 ${res.rank} 名／今日 ${res.total} 位`);
       renderBoard($('resultList'), board.top(5, s.song), res.entry, res.rank);
-      app.lastRun = { song: s.song, difficulty: s.opts.difficulty, seed: s.opts.seed, score: r.score, name: res.entry.name };
+      app.lastRun = { song: s.song, difficulty: s.opts.difficulty, seed: s.opts.seed, lineup: s.lineup, score: r.score, name: res.entry.name };
       $('challengeBtn')?.classList.remove('hidden');
       if (sameSetup(challenge, app.lastRun)) {
         const v = judge(challenge, r.score);
@@ -745,7 +761,7 @@ function drawDebug(inp) {
   const f = (x, d = 2) => (x === null || x === undefined ? '-' : Number(x).toFixed(d));
   const lines = [
     `mode ${app.mode}${s ? ' / ' + s.phase : ''}   input ${app.mouse ? 'mouse' : 'camera'} (${tracker.delegate})`,
-    `song ${lobby.song}  diff ${opts.difficulty}  seed ${opts.seed}  trumpet ${opts.trumpet ? 'on' : 'off'}`,
+    `song ${lobby.song}  diff ${opts.difficulty}  seed ${opts.seed}  trumpet ${opts.trumpet ? 'on' : 'off'}  lineup ${normLineup(opts.lineup).join('-')}`,
     `tut ${opts.tutorial}  fb ${opts.feedback}  ${social ? '展場' : '教學'}  score ${s ? Math.round(s.score) : '-'}  combo ${s ? s.combo : '-'}`,
     `FPS ${f(inp.fps, 0)}  conf ${f(inp.confidence)}  present ${inp.present}  hand ${f(app.hand.size, 3)}`,
     `bpm ${f(inp.bpm, 0)}  cv ${f(beatDet.cv)}  amp ${f(inp.amp)}  steady ${inp.steady}  raised ${inp.raised}`,
