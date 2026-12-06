@@ -259,6 +259,7 @@
               <h2 id="boardH">今日排行榜</h2>
             </div>
             <p id="lbCount" class="sheet-aside"></p>
+            <button id="lbScopeBtn" class="btn btn-ghost btn-sm dwell" type="button" aria-pressed="false"><span>看歷史榜</span></button>
           </header>
           <div id="lbTabs" class="tabs" role="tablist" aria-label="曲目"></div>
           <div class="sheet-body">
@@ -272,7 +273,7 @@
             </div>
           </div>
           <footer class="sheet-foot">
-            <p class="note"><svg class="ico"><use href="#i-shield" /></svg>代號由系統隨機產生，只留在這台電腦、隔天清空。<span class="note-mouse"><svg class="ico"><use href="#i-mouse" /></svg>＝滑鼠模式</span></p>
+            <p class="note"><svg class="ico"><use href="#i-shield" /></svg>代號由系統隨機產生，只留在這台電腦、保留 30 天。<span class="note-mouse"><svg class="ico"><use href="#i-mouse" /></svg>＝滑鼠模式</span></p>
           </footer>
         </div>
       </section>
@@ -360,7 +361,7 @@
               <fieldset class="card set-group">
                 <legend>資料 <span lang="en">Data</span></legend>
                 <div class="set-row">
-                  <span class="set-label">今日排行榜<small>只存在這台電腦，隔天自動清空</small></span>
+                  <span class="set-label">排行榜<small>只存在這台電腦，保留 30 天後自動清除</small></span>
                   <button id="clearBoardBtn" class="btn btn-danger btn-sm dwell" type="button"><svg class="ico"><use href="#i-trash" /></svg><span>清除</span></button>
                 </div>
                 <p id="version" class="set-version"></p>
@@ -494,13 +495,15 @@
           <p class="label">分數</p>
           <p id="finalScore">0</p>
           <p id="nick"></p>
+          <p id="challengeResult" class="small hidden"></p>
           <p class="label">今日排行榜</p>
           <ol id="resultList" class="board"></ol>
-          <p class="small note">代號由系統隨機產生，只留在這台電腦、隔天清空。</p>
+          <p class="small note">代號由系統隨機產生，只留在這台電腦、保留 30 天。</p>
         </div>
       </div>
       <footer class="result-actions">
         <button id="againBtn" class="btn btn-primary btn-lg dwell" type="button"><svg class="ico"><use href="#i-restart" /></svg><span>再來一次</span></button>
+        <button id="challengeBtn" class="btn btn-ghost btn-lg dwell hidden" type="button"><svg class="ico"><use href="#i-note" /></svg><span>挑戰好友</span></button>
         <button id="resultSongsBtn" class="btn btn-ghost btn-lg dwell" type="button" data-nav="songs"><svg class="ico"><use href="#i-note" /></svg><span>選擇曲目</span></button>
         <button id="resultLobbyBtn" class="btn btn-ghost btn-lg dwell" type="button" data-nav="menu"><svg class="ico"><use href="#i-home" /></svg><span>回大廳</span></button>
         <p id="autoReturn" class="countdown" style="--p: 1">

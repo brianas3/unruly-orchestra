@@ -6,6 +6,7 @@ import { AudioEngine } from './audio/engine.js';
 import { HandTracker } from './vision/hands.js';
 import { Renderer } from './ui/renderer.js';
 import { Leaderboard } from './core/leaderboard.js';
+import { parseChallenge, challengeUrl, sameSetup, judge } from './core/challenge.js';
 import { DEFAULT_SONG, songById } from './core/songs.js';
 import { createLobby, toast, confirmDialog, withCurtain, createDwell } from './ui/lobby.js';
 
@@ -26,6 +27,13 @@ opts.tutorial = tutExplicit ? qs.get('tut') : 'full';
 opts.feedback = ['rich', 'basic'].includes(qs.get('fb')) ? qs.get('fb') : 'rich';
 let social = true;
 const board = new Leaderboard();
+// 好友挑戰：?ch=曲目.難度.種子.分數.代號
+const challenge = parseChallenge(qs.get('ch'));
+if (challenge) {
+  opts.song = challenge.song;
+  opts.difficulty = challenge.difficulty;
+  opts.seed = challenge.seed;
+}
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 const audio = new AudioEngine();
@@ -47,6 +55,7 @@ const app = {
   pendingBeat: false,
   raiseT: 0,
   resultUntil: 0,
+  lastRun: null,
   needClear: false,
   fistSince: null,
   baseY: null,
@@ -80,6 +89,7 @@ const lobby = createLobby({
 });
 lobby.bind();
 lobby.setSong(opts.song);
+if (challenge) toast(`${challenge.name} 向你挑戰《${songById(challenge.song).title}》：${challenge.score.toLocaleString()} 分，你超得過嗎？`, 'ok');
 
 function setBodyMode(mode) {
   app.mode = mode;
@@ -327,6 +337,16 @@ $('quitBtn')?.addEventListener('click', () => {
 $('standbyBackBtn')?.addEventListener('click', () => {
   audio.ui('back');
   goLobby();
+});
+$('challengeBtn')?.addEventListener('click', async () => {
+  if (!app.lastRun) return;
+  const url = challengeUrl(location.href, app.lastRun);
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('挑戰連結已複製，傳給好友吧', 'ok');
+  } catch {
+    window.prompt('複製這個連結傳給好友：', url);
+  }
 });
 $('againBtn')?.addEventListener('click', () => {
   audio.ui('start');
@@ -684,6 +704,9 @@ function showResult(now) {
   $('code').textContent = `場次碼 ${s.id.slice(-3).toUpperCase()}`;
   $('rank').textContent = social && prev.length >= 5 ? `你的管控率勝過今天 ${Math.round((prev.filter((x) => x < r.controlRate).length / prev.length) * 100)}% 的指揮（共 ${prev.length + 1} 位）` : '';
   $('resultBoard').classList.toggle('hidden', !social);
+  $('challengeBtn')?.classList.add('hidden');
+  $('challengeResult').classList.add('hidden');
+  app.lastRun = null;
   document.querySelector('#result .cols').classList.toggle('single', !social);
   if (social) {
     $('finalScore').textContent = r.score.toLocaleString();
@@ -696,6 +719,14 @@ function showResult(now) {
       b.textContent = res.entry.name;
       $('nick').replaceChildren('你的代號 ', b, `　第 ${res.rank} 名／今日 ${res.total} 位`);
       renderBoard($('resultList'), board.top(5, s.song), res.entry, res.rank);
+      app.lastRun = { song: s.song, difficulty: s.opts.difficulty, seed: s.opts.seed, score: r.score, name: res.entry.name };
+      $('challengeBtn')?.classList.remove('hidden');
+      if (sameSetup(challenge, app.lastRun)) {
+        const v = judge(challenge, r.score);
+        const gap = Math.abs(Math.round(r.score) - challenge.score).toLocaleString();
+        $('challengeResult').textContent = v === 'win' ? `你贏了 ${challenge.name}！多 ${gap} 分` : v === 'tie' ? `和 ${challenge.name} 同分，平手！` : `差 ${gap} 分，輸給 ${challenge.name}，再挑戰一次？`;
+        $('challengeResult').classList.remove('hidden');
+      }
     }
   }
   $('side').classList.add('hidden');
