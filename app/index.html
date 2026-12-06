@@ -27,7 +27,7 @@
      待機   #standby：#standbyBackBtn #standbySong #standbySongMeta（行動呼籲仍是 #prompt / #sub）
      暫停   #pause：#resumeBtn #restartBtn #quitBtn
      結算   原有 id 全部保留；新增 #againBtn #resultSongsBtn #resultLobbyBtn #autoReturn(--p 剩餘比例 1→0) #autoReturnSec
-            #result .cols.single = 單欄（先導模式，無分數／排行榜）
+            #result .cols.single = 單欄（無分數／排行榜）
      共用   #confirm(.open, data-tone="danger")：#confirmTitle #confirmText #confirmOk #confirmCancel
             #toasts ← #tplToast（data-tone="ok|warn|err"；移除前加 .leaving 0.25s）
             #handCursor(.on / .dwelling / .done；style --x --y 為 px、--dwell 0–1)
@@ -580,7 +580,6 @@
         <button data-act="assist">輔助模式</button>
       </div>
       <div class="row">
-        <button data-act="cond">條件 A/B</button>
         <button data-act="diff">難度</button>
         <button data-act="trumpet">小號</button>
       </div>
@@ -588,14 +587,6 @@
         <button data-act="tut">教學 完整/精簡</button>
         <button data-act="fb">回饋 豐富/基本</button>
         <button data-act="clearBoard">清除排行榜</button>
-      </div>
-      <div class="row">
-        <label>受試者 <input id="pidInput" size="6" placeholder="P01" /></label>
-        <label>場次 <input id="orderInput" size="1" value="1" /></label>
-      </div>
-      <div class="row">
-        <button data-act="export">匯出 CSV</button>
-        <button data-act="clear">清除資料</button>
       </div>
     </aside>
 

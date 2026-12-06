@@ -1,4 +1,4 @@
-// 固定 seed 的亂數：研究兩條件要能重現同一份叛亂腳本。
+// 固定 seed 的亂數：同一個 seed 會重現同一份叛亂腳本。
 export function mulberry32(seed) {
   let a = seed >>> 0;
   return function () {

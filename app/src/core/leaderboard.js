@@ -1,7 +1,7 @@
-// 今日排行榜。刻意與研究資料分開：
-// - 存在獨立的 localStorage key，不進「匯出 CSV」；
-// - 不含 session_id／受試者編號，無法對回研究紀錄；
-// - 暱稱由系統隨機產生（不開放輸入），符合知情同意「不記錄姓名」；
+// 今日排行榜：
+// - 存在這台電腦瀏覽器的 localStorage；
+// - 不含 session_id，無法對回個別場次；
+// - 暱稱由系統隨機產生（不開放輸入），不記錄姓名；
 // - 只保留當天，換日自動清空。
 // v1.2：每筆多一個 song（曲目 id），各曲分開排名。預設曲不寫這個欄位——
 // 與 v1.1 的舊紀錄格式相同，所以沒有 song 的一律視為 'ode'。
@@ -37,6 +37,13 @@ export class Leaderboard {
     const day = dayOf(this.now());
     rows = sorted(Array.isArray(rows) ? rows.filter((r) => r && r.day === day && Number.isFinite(r.score)) : []);
     return song ? rows.filter((r) => songOf(r) === song) : rows;
+  }
+
+  // 今天所有場次（不分曲目）的管控率，給結算畫面算「勝過今天 X% 的指揮」
+  rates() {
+    return this.all()
+      .map((r) => Number(r.rate))
+      .filter((x) => Number.isFinite(x));
   }
 
   top(n = 5, song) {

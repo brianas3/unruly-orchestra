@@ -1,4 +1,4 @@
-import { CFG, PLAYERS, TITLES, LINES, BUILD } from '../config.js';
+import { CFG, PLAYERS, TITLES, LINES } from '../config.js';
 import { mulberry32, clamp } from './rng.js';
 import { Musician } from './musician.js';
 import { songById, DEFAULT_SONG } from './songs.js';
@@ -20,14 +20,14 @@ export function buildScript({ seed, trumpet = true, cfg = CFG }) {
 
 // 一場 60 秒的遊戲。純邏輯：不碰 DOM、不碰音訊，方便用模擬指揮做單元測試。
 export class Session {
-  constructor({ seed = 42, condition = 'A', difficulty = 2, trumpet = true, pid = '', order = 1, inputMode = 'camera', tutorial = 'short', feedback = 'rich', social = false, song = DEFAULT_SONG, tutorialOnly = false, cfg = CFG } = {}) {
+  constructor({ seed = 42, difficulty = 2, trumpet = true, inputMode = 'camera', tutorial = 'short', feedback = 'rich', social = false, song = DEFAULT_SONG, tutorialOnly = false, cfg = CFG } = {}) {
     // 曲目只決定目標速度（與音訊引擎播哪份樂譜）；叛亂腳本的時間點、計分都不看曲目。
     // 預設曲的速度就是 CFG.scoreBpm，所以 cfg 原封不動；其他曲子用一份覆寫 scoreBpm 的副本。
     const sg = songById(song);
     this.song = sg.id;
     cfg = cfg.scoreBpm === sg.bpm ? cfg : { ...cfg, scoreBpm: sg.bpm };
     this.cfg = cfg;
-    this.opts = { seed, condition, difficulty, trumpet, pid, order, inputMode, tutorial, feedback, social, song: sg.id, tutorialOnly };
+    this.opts = { seed, difficulty, trumpet, inputMode, tutorial, feedback, social, song: sg.id, tutorialOnly };
     const d = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     this.id = `S${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}-${Math.floor(Math.random() * 46656).toString(36).padStart(3, '0')}`;
@@ -62,11 +62,11 @@ export class Session {
     this.tutHold = 0;
     this.tutorialS = null;
     this.practice = null; // {player, onsetT, endT, outcome}
-    // 分數：不讀 condition，兩條件完全相同
+    // 分數
     this.score = 0;
     this.combo = 0;
     this.maxCombo = 0;
-    this.events = []; // 研究 log
+    this.events = []; // 本場事件，用來算結算畫面的統計
     this.fx = []; // 給 UI／音效的一次性事件
     this.bubble = null;
     this.result = null;
@@ -279,7 +279,7 @@ export class Session {
   }
 
   // 只玩教學（大廳的「新手教學」）：教學做完就結束，不進正式演奏。
-  // 不產生 result／summary，所以不會被存進研究資料或排行榜。
+  // 不產生 result／summary，所以不會進排行榜。
   _exitTutorial() {
     const outcome = this.practice ? this.practice.outcome : 'done';
     this.bubble = null;
@@ -328,11 +328,9 @@ export class Session {
       if (ev.state === 'pending' && pt >= ev.t0 - cfg.announceLead) {
         ev.state = 'announced';
         this.log('announce', ev.player);
-        // 條件 A：預告＋理由；條件 B：沒有泡泡（叛逆值條兩條件都有）
-        if (this.opts.condition === 'A') {
-          this.bubble = { player: ev.player, text: LINES[ev.player].announce, until: this.t + cfg.announceLead + 3 };
-          this.emit('announce', { player: ev.player });
-        }
+        // 叛亂前先用意圖泡泡預告＋說理由
+        this.bubble = { player: ev.player, text: LINES[ev.player].announce, until: this.t + cfg.announceLead + 3 };
+        this.emit('announce', { player: ev.player });
       }
       if (ev.state === 'announced' && pt >= ev.t0) {
         ev.state = 'active';
@@ -418,9 +416,6 @@ export class Session {
     };
     this.summary = {
       session_id: this.id,
-      participant_id: this.opts.pid,
-      condition: this.opts.condition,
-      order_index: this.opts.order,
       difficulty: this.opts.difficulty,
       seed: this.opts.seed,
       started_at: this.startedAt,
@@ -449,7 +444,6 @@ export class Session {
       practice_outcome: this.practice ? this.practice.outcome || '' : '',
       feedback_level: this.opts.feedback,
       score_shown: this.opts.social ? 1 : 0,
-      build_version: BUILD,
       song: this.song, // v1.2：一律排在最後一欄
     };
     this.log('session_end', '', f(controlRate));

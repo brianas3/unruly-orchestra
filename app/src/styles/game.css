@@ -580,7 +580,7 @@ body:not([data-input='mouse']) .cta-mouse {
   justify-content: center;
   font-size: 0.78rem;
 }
-/* 單欄（先導模式）：置中、樂評放大一點 */
+/* 單欄（無分數／排行榜時）：置中、樂評放大一點 */
 .cols.single .res-main {
   align-items: stretch;
   text-align: center;

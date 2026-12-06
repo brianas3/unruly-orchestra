@@ -200,17 +200,15 @@ describe('Session', () => {
     expect(s.result.title).toBe('ruled');
   });
 
-  it('A／B 條件：事件時間點相同，只有 B 沒有泡泡', () => {
-    const a = runSession({ seed: 42, condition: 'A' }, perfect());
-    const b = runSession({ seed: 42, condition: 'B' }, perfect());
-    const starts = (s) => s.events.filter((e) => e.event === 'rebel_start').map((e) => [e.t_ms, e.player, e.value]);
-    expect(starts(a)).toEqual(starts(b));
-    const bubblesB = [];
-    runSession({ seed: 42, condition: 'B' }, (s, t) => {
-      if (s.bubble && !s.bubble.good) bubblesB.push(s.bubble);
+  it('每起叛亂之前都先用意圖泡泡預告', () => {
+    const bubbled = new Set();
+    const s = runSession({ seed: 42 }, (s, t) => {
+      if (s.bubble && !s.bubble.good) bubbled.add(s.bubble.player);
       return perfect()(s, t);
     });
-    expect(bubblesB.length).toBe(0);
+    const announced = s.events.filter((e) => e.event === 'announce').map((e) => e.player);
+    expect(announced).toEqual(s.script.map((e) => e.player));
+    for (const p of announced) expect(bubbled.has(p)).toBe(true);
   });
 
   it('從互動中學習：被快速管好後服從度上升；被放任後下降', () => {
@@ -236,9 +234,9 @@ describe('Session', () => {
   });
 
   it('summary 欄位齊全', () => {
-    const s = runSession({ seed: 42, pid: 'P01' }, perfect());
+    const s = runSession({ seed: 42 }, perfect());
     expect(Object.keys(s.summary)).toEqual(
-      'session_id,participant_id,condition,order_index,difficulty,seed,started_at,duration_s,n_events,n_tamed_5s,control_rate,mean_rt_s,rt_violin,rt_cello,rt_trumpet,outcome_violin,outcome_cello,outcome_trumpet,mis_select_rate,mean_confidence,mean_fps,beat_cv,assist_used,input_mode,title,score,max_combo,tutorial_mode,tutorial_s,practice_outcome,feedback_level,score_shown,build_version,song'.split(','),
+      'session_id,difficulty,seed,started_at,duration_s,n_events,n_tamed_5s,control_rate,mean_rt_s,rt_violin,rt_cello,rt_trumpet,outcome_violin,outcome_cello,outcome_trumpet,mis_select_rate,mean_confidence,mean_fps,beat_cv,assist_used,input_mode,title,score,max_combo,tutorial_mode,tutorial_s,practice_outcome,feedback_level,score_shown,song'.split(','),
     );
   });
 });
@@ -346,21 +344,6 @@ describe('分數', () => {
     for (let i = 0; i < 15; i++) step({ present: false });
     expect(s.combo).toBe(0);
   });
-  it('A／B 的 fx 只差 announce，分數相同（新回饋不讀 condition）', () => {
-    const fxOf = (condition) => {
-      const out = [];
-      const s = runSession({ seed: 42, condition, tutorial: 'full' }, (s, t) => {
-        for (const fx of s.fx.splice(0)) if (fx.type !== 'beat') out.push(fx.type + ':' + (fx.player || ''));
-        return fullBot(s, t);
-      });
-      return { out, score: s.result.score };
-    };
-    const a = fxOf('A');
-    const b = fxOf('B');
-    expect(a.out.filter((x) => !x.startsWith('announce'))).toEqual(b.out);
-    expect(b.out.some((x) => x.startsWith('announce'))).toBe(false);
-    expect(a.score).toBe(b.score);
-  });
 });
 
 describe('Leaderboard', () => {
@@ -378,6 +361,15 @@ describe('Leaderboard', () => {
     expect(tie.total).toBe(3);
     expect(lb.top(2).map((e) => e.score)).toEqual([5000, 5000]);
     expect(r.entry.name).toMatch(/#02$/);
+  });
+  it('rates()：今天各曲目的管控率都算，昨天的不算', () => {
+    let day = 13;
+    const lb = new Leaderboard(mem(), () => new Date(2026, 10, day, 10));
+    lb.add({ score: 1, rate: 0.9 });
+    day = 14;
+    lb.add({ score: 1, rate: 0.33 });
+    lb.add({ score: 1, rate: 1, song: 'jingle' });
+    expect(lb.rates().sort()).toEqual([0.33, 1]);
   });
   it('換日清空；不含 session_id／pid；壞資料不會丟例外', () => {
     const st = mem();

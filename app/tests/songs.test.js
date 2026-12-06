@@ -6,9 +6,8 @@ import { Scheduler } from '../src/audio/scheduler.js';
 import { Session, buildScript } from '../src/core/session.js';
 import { SONGS, DEFAULT_SONG, songById } from '../src/core/songs.js';
 import { Leaderboard, BOARD_KEY, songOf } from '../src/core/leaderboard.js';
-import { Store, SUMMARY_COLS, toCsv } from '../src/core/store.js';
 import { mulberry32 } from '../src/core/rng.js';
-import { CFG, BUILD } from '../src/config.js';
+import { CFG } from '../src/config.js';
 const { Midi } = pkg;
 
 const phrases = JSON.parse(fs.readFileSync(new URL('../public/score/phrases.json', import.meta.url)));
@@ -233,48 +232,12 @@ describe('Session × 曲目', () => {
     expect(s.bpm).toBeCloseTo(88, 0);
   });
 
-  it('summary：song 排在既有 33 欄之後；存檔與 CSV 的 song 在最後一欄', () => {
-    const s = runSession({ seed: 42, song: 'jingle', pid: 'P01' }, perfect);
-    expect(Object.keys(s.summary)).toEqual(SUMMARY_COLS);
-    expect(SUMMARY_COLS[SUMMARY_COLS.length - 1]).toBe('song');
-    expect(SUMMARY_COLS.length).toBe(34);
+  it('summary 的 song 記下這場的曲目，排在最後一欄', () => {
+    const s = runSession({ seed: 42, song: 'jingle' }, perfect);
+    const keys = Object.keys(s.summary);
+    expect(keys[keys.length - 1]).toBe('song');
     expect(s.summary.song).toBe('jingle');
-    expect(s.summary.build_version).toBe(BUILD);
-    expect(BUILD).toBe('1.2.0');
-    const old = globalThis.localStorage;
-    globalThis.localStorage = mem();
-    try {
-      Store.saveSession(s);
-      Store.saveSession(runSession({ seed: 42 }, perfect));
-      const rows = Store.summaries();
-      expect(rows.map((r) => r.song)).toEqual(['jingle', 'ode']);
-      expect(Object.keys(rows[0])).toEqual(SUMMARY_COLS);
-      const csv = toCsv(SUMMARY_COLS, rows).trim().split('\n');
-      expect(csv[0].endsWith(',build_version,song')).toBe(true);
-      expect(csv[1].endsWith(',1.2.0,jingle')).toBe(true);
-      expect(csv[2].endsWith(',1.2.0,ode')).toBe(true);
-      // v1.1 存下來、沒有 song 的舊資料：該欄留空，不會壞
-      expect(toCsv(SUMMARY_COLS, [{ session_id: 'x', build_version: '1.1.0' }]).trim().split('\n')[1].endsWith(',1.1.0,')).toBe(true);
-    } finally {
-      globalThis.localStorage = old;
-    }
-  });
-
-  it('A／B 在其他曲目下也只差 announce（新功能不讀 condition）', () => {
-    const fxOf = (condition, extra) => {
-      const out = [];
-      const s = runSession({ seed: 42, condition, tutorial: 'full', song: 'jingle', ...extra }, (s) => {
-        for (const fx of s.fx.splice(0)) if (fx.type !== 'beat') out.push(fx.type + ':' + (fx.player || '') + ':' + (fx.outcome || ''));
-        return perfect(s);
-      });
-      for (const fx of s.fx.splice(0)) if (fx.type !== 'beat') out.push(fx.type + ':' + (fx.player || '') + ':' + (fx.outcome || ''));
-      return { out, score: s.score, progress: s.progress };
-    };
-    const a = fxOf('A');
-    const b = fxOf('B');
-    expect(a.out.filter((x) => !x.startsWith('announce'))).toEqual(b.out);
-    expect(a.score).toBe(b.score);
-    expect(fxOf('A', { tutorialOnly: true })).toEqual(fxOf('B', { tutorialOnly: true }));
+    expect(runSession({ seed: 42 }, perfect).summary.song).toBe('ode');
   });
 });
 

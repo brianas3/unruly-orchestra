@@ -1,11 +1,11 @@
-// 全域參數。所有可調閾值集中在這裡，方便先導測試後調整。
+// 全域參數。所有可調閾值集中在這裡，方便試玩後調整。
 export const PLAYERS = [
   { id: 'violin', name: '阿急', inst: '小提琴', zone: 0, color: '#e4572e', mu: -50, sigma: 8, devSign: +1 },
   { id: 'trumpet', name: 'Solo 王', inst: '小號', zone: 1, color: '#f2c14e', mu: 0, sigma: 6, devSign: 0 },
   { id: 'cello', name: '慢慢', inst: '大提琴', zone: 2, color: '#4c9be8', mu: +70, sigma: 10, devSign: -1 },
 ];
 
-export const BUILD = '1.2.0'; // 寫進 summary，跨版本資料才分得開
+export const BUILD = '1.4.0'; // 顯示在選單與待機畫面
 
 export const CFG = {
   scoreBpm: 108, // 樂譜目標速度（預設曲《歡樂頌》；其他曲子由 Session 依 songs.js 覆寫在 session.cfg）
@@ -56,7 +56,7 @@ export const CFG = {
   practiceHold: 1.6, // 練習結束到正式開始的停頓
   hintAfter: 3.5, // 叛亂幾秒後出現 👉 提示泡泡（兩條件相同）
 
-  // 分數（只是次要顯示與排行榜用；研究主指標仍是管控率）
+  // 分數（排行榜用；結算主指標是管控率）
   scoreRate: 40, // 穩定揮拍每秒得分
   comboCap: 16, // 連擊加成上限（×3）
   tameBase: 500,

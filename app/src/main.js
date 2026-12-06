@@ -1,6 +1,5 @@
 import { CFG, PLAYERS } from './config.js';
 import { Session } from './core/session.js';
-import { Store } from './core/store.js';
 import { BeatDetector } from './gesture/beat.js';
 import { ZoneSelector } from './gesture/zone.js';
 import { AudioEngine } from './audio/engine.js';
@@ -13,28 +12,21 @@ import { createLobby, toast, confirmDialog, withCurtain, createDwell } from './u
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 
-// ---- 場次設定（URL 參數；先導測試用）----
+// ---- 場次設定（URL 參數，除錯用）----
 const opts = {
-  condition: (qs.get('cond') || 'A').toUpperCase() === 'B' ? 'B' : 'A',
   difficulty: [1, 2, 3].includes(Number(qs.get('diff'))) ? Number(qs.get('diff')) : 2,
   seed: Number(qs.get('seed')) || 42,
   trumpet: qs.get('trumpet') !== '0',
-  pid: qs.get('pid') || '',
-  order: Number(qs.get('order')) || 1,
   song: songById(qs.get('song') || DEFAULT_SONG).id,
   click: true,
   reduceFlash: false,
 };
-// 先導測試（?mode=pilot 或有帶 pid）：不顯示分數、排行榜、百分比排名，教學用大綱原訂的 2 步驟。
-const isPilot = () => qs.get('mode') === 'pilot' || !!$('pidInput').value.trim();
 let tutExplicit = ['full', 'short'].includes(qs.get('tut'));
 opts.tutorial = tutExplicit ? qs.get('tut') : 'full';
 opts.feedback = ['rich', 'basic'].includes(qs.get('fb')) ? qs.get('fb') : 'rich';
 let social = true;
 const board = new Leaderboard();
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
-$('pidInput').value = opts.pid;
-$('orderInput').value = opts.order;
 
 const audio = new AudioEngine();
 const tracker = new HandTracker($('video'));
@@ -78,7 +70,6 @@ const lobby = createLobby({
   opts,
   getMouse: () => app.mouse,
   setMouse: (on) => setMouse(on),
-  isPilot,
   onStart: () => goIdle(),
   onTutorial: () => startSession({ tutorialOnly: true }),
   onSongChange: async (id) => {
@@ -137,7 +128,34 @@ async function boot(useMouse) {
 $('startBtn').onclick = () => boot(false);
 $('mouseBtn').onclick = () => boot(true);
 
+// 一開始選滑鼠模式時鏡頭沒開；之後切回鏡頭模式才開（只開一次）
+let camStarting = null;
+function startCamera() {
+  if (camStarting) return camStarting;
+  toast('正在開啟鏡頭…', 'ok');
+  camStarting = tracker
+    .init()
+    .then(() => {
+      app.cameraOk = true;
+      setMouse(false);
+      toast('鏡頭模式', 'ok');
+    })
+    .catch((e) => {
+      console.warn('鏡頭／模型啟動失敗，維持滑鼠模式', e);
+      setMouse(true);
+      const radio = document.querySelector('input[name="input"][value="mouse"]');
+      if (radio) radio.checked = true;
+      toast('鏡頭無法使用，維持滑鼠模式', 'warn');
+    })
+    .finally(() => (camStarting = null));
+  return camStarting;
+}
+
 function setMouse(on) {
+  if (!on && !app.cameraOk) {
+    startCamera();
+    return;
+  }
   if (app.mode === 'session' && app.session && on !== app.mouse) {
     app.session.log('input_switch', '', on ? 'mouse' : 'camera');
     app.session.opts.inputMode = 'mixed';
@@ -161,7 +179,7 @@ addEventListener('keydown', (e) => {
   if (k === 'd') $('debug').classList.toggle('hidden');
   else if (k === 'm' && app.mode !== 'boot') {
     setMouse(!app.mouse);
-    toast(app.mouse ? '滑鼠模式' : '鏡頭模式', 'ok');
+    if (!camStarting) toast(app.mouse ? '滑鼠模式' : '鏡頭模式', 'ok');
   } else if (k === 'r' && (app.mode === 'session' || app.mode === 'paused' || app.mode === 'idle' || app.mode === 'result')) {
     goLobby();
   } else if (k === 'f') {
@@ -186,7 +204,6 @@ $('debug').addEventListener('click', (e) => {
   if (act === 'reset') goLobby();
   else if (act === 'mouse') setMouse(!app.mouse);
   else if (act === 'assist') app.forceAssist = !app.forceAssist;
-  else if (act === 'cond') opts.condition = opts.condition === 'A' ? 'B' : 'A';
   else if (act === 'diff') opts.difficulty = (opts.difficulty % 3) + 1;
   else if (act === 'trumpet') opts.trumpet = !opts.trumpet;
   else if (act === 'tut') {
@@ -197,8 +214,7 @@ $('debug').addEventListener('click', (e) => {
     board.clear();
     app.boardSig = '';
     lobby.renderBoard();
-  } else if (act === 'export') Store.exportAll();
-  else if (act === 'clear' && confirm(`確定清除本機 ${Store.count()} 場資料？請先匯出 CSV。`)) Store.clear();
+  }
 });
 
 // ---- 模式切換 ----
@@ -229,7 +245,7 @@ async function goIdle() {
   app.raiseT = 0;
   app.pauseAccum = 0;
   dwell.reset();
-  social = !isPilot();
+  social = true;
   $('result').classList.add('hidden');
   $('dots').classList.add('hidden');
   $('banner').classList.add('hidden');
@@ -247,13 +263,9 @@ async function goIdle() {
 }
 
 async function startSession({ tutorialOnly = false } = {}) {
-  opts.pid = $('pidInput').value.trim();
-  opts.order = Number($('orderInput').value) || 1;
   opts.song = lobby.song;
-  // Research pilot stays on Ode to Joy so scripts stay comparable
-  if (isPilot()) opts.song = DEFAULT_SONG;
   beatDet.reset();
-  social = !isPilot() && !tutorialOnly;
+  social = !tutorialOnly;
   if (!tutExplicit && !opts._tutLocked) opts.tutorial = social ? 'full' : 'short';
   if (audio.ready) await audio.loadSong(opts.song);
   app.session = new Session({
@@ -650,8 +662,7 @@ function afterTutorial() {
 
 function showResult(now) {
   const s = app.session;
-  const prev = Store.controlRates();
-  Store.saveSession(s);
+  const prev = board.rates(); // 今天之前各場的管控率（要在這場寫進排行榜前取）
   audio.fanfare();
   renderer.doFlash('#f2c14e');
   const r = s.result;
@@ -703,8 +714,8 @@ function drawDebug(inp) {
   const f = (x, d = 2) => (x === null || x === undefined ? '-' : Number(x).toFixed(d));
   const lines = [
     `mode ${app.mode}${s ? ' / ' + s.phase : ''}   input ${app.mouse ? 'mouse' : 'camera'} (${tracker.delegate})`,
-    `song ${lobby.song}  cond ${opts.condition}  diff ${opts.difficulty}  seed ${opts.seed}  trumpet ${opts.trumpet ? 'on' : 'off'}`,
-    `tut ${opts.tutorial}  fb ${opts.feedback}  ${social ? '展場' : 'PILOT（無分數／排行榜）'}  score ${s ? Math.round(s.score) : '-'}  combo ${s ? s.combo : '-'}`,
+    `song ${lobby.song}  diff ${opts.difficulty}  seed ${opts.seed}  trumpet ${opts.trumpet ? 'on' : 'off'}`,
+    `tut ${opts.tutorial}  fb ${opts.feedback}  ${social ? '展場' : '教學'}  score ${s ? Math.round(s.score) : '-'}  combo ${s ? s.combo : '-'}`,
     `FPS ${f(inp.fps, 0)}  conf ${f(inp.confidence)}  present ${inp.present}  hand ${f(app.hand.size, 3)}`,
     `bpm ${f(inp.bpm, 0)}  cv ${f(beatDet.cv)}  amp ${f(inp.amp)}  steady ${inp.steady}  raised ${inp.raised}`,
     `zone ${inp.zone}  fist ${inp.hold}  samples ${audio.usingSamples ? 'VSCO' : 'synth 備援'}`,
@@ -714,7 +725,6 @@ function drawDebug(inp) {
     lines.push(`t ${f(s.t, 1)}  play ${f(s.playTime, 1)}  bpm ${f(s.bpm, 0)}  gain ${f(s.gain)}  assist ${s.assist}  progress ${f(s.progress)}`);
     for (const p of s.players) lines.push(`${p.id.padEnd(7)} r ${f(p.r)} c ${f(p.c)} o ${f(p.o, 0).padStart(4)}ms dev ${f(p.tempoDev * 100, 0)}% ${p.rebelling ? 'REBEL' : ''}${p.correcting ? ' ✔' : ''}`);
   }
-  lines.push(`已存 ${Store.count()} 場`);
   $('dbgText').textContent = lines.join('\n');
 }
 

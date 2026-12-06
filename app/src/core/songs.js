@@ -1,6 +1,6 @@
 // 曲目清單（大廳選曲用）。樂譜檔在 public/score/<id>.mid 與 <id>.meta.json，由 scripts/build-midi.mjs 產生；
 // bpm／bars／beatsPerBar 必須與 meta 一致（有單元測試檢查）。
-// 研究用場次一律用預設曲 'ode'：換曲只換樂譜與目標速度，叛亂腳本的時間點與計分不變。
+// 換曲只換樂譜與目標速度，叛亂腳本的時間點與計分不變。
 export const SONGS = [
   { id: 'twinkle', title: '小星星', titleEn: 'Twinkle, Twinkle, Little Star', composer: '法國民謠', bpm: 88, bars: 12, beatsPerBar: 4, level: 1, blurb: '慢慢來，適合第一次拿指揮棒的你' },
   { id: 'ode', title: '歡樂頌', titleEn: 'Ode to Joy', composer: '貝多芬', bpm: 108, bars: 16, beatsPerBar: 4, level: 2, blurb: '經典曲目，樂手們最熟也最愛搗蛋' },

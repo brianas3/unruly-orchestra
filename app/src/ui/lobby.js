@@ -38,7 +38,6 @@ const saveSettings = (s) => {
  *   opts: object,
  *   getMouse: () => boolean,
  *   setMouse: (on: boolean) => void,
- *   isPilot: () => boolean,
  *   onStart: () => void,
  *   onTutorial: () => void,
  *   onSongChange: (id: string) => void,
@@ -394,7 +393,7 @@ export function createLobby(api) {
       });
 
       $('clearBoardBtn')?.addEventListener('click', async () => {
-        const ok = await api.confirm('清除今日排行榜？', '只影響這台電腦上的今日紀錄，研究 CSV 不會被刪除。', 'danger');
+        const ok = await api.confirm('清除今日排行榜？', '只影響這台電腦上的今日紀錄。', 'danger');
         if (!ok) return;
         api.board.clear();
         renderBoard();
