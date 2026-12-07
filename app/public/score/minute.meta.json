@@ -1,0 +1,40 @@
+{
+  "title": "小狗圓舞曲（主題選段・本專案簡編）",
+  "key": "D",
+  "bpm": 156,
+  "beatsPerBar": 3,
+  "bars": 20,
+  "chords": [
+    "A",
+    "A",
+    "A",
+    "A",
+    "A",
+    "A",
+    "A",
+    "D",
+    "G",
+    "Em",
+    "G",
+    "A",
+    "A",
+    "A",
+    "A",
+    "D",
+    "G",
+    "Em",
+    "A",
+    "D"
+  ],
+  "tutorialChord": {
+    "violin": [
+      "F#5"
+    ],
+    "trumpet": [
+      "A4"
+    ],
+    "cello": [
+      "D3"
+    ]
+  }
+}

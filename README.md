@@ -104,7 +104,7 @@ npm run build && npm run preview   # http://127.0.0.1:4173 ，之後可斷網
 
 | 路徑 | 內容 |
 |---|---|
-| `app/scripts/` | 自編三首三聲部編曲 → MIDI；Markov 樂句庫生成；複製 MediaPipe WASM |
+| `app/scripts/` | 十二首主題選段與三聲部編曲 → MIDI；Markov 樂句庫生成；複製 MediaPipe WASM |
 | `app/public/` | 模型、WASM、取樣（`samples/SOURCES.md` 有逐檔來源）、樂譜、離線快取 `sw.js` |
 | `app/tools/render.html` | 開發用：離線算繪 24 秒演奏並量測音量（`npx vite` 後開 `/tools/render.html`，可加 `?song=twinkle\|jingle`）；`render_check.wav` 是算繪結果 |
 | `app/tests/` | vitest 單元測試 |

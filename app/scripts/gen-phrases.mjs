@@ -1,10 +1,11 @@
 // 小號即興樂句庫：2 階 Markov 鏈離線預生成（大綱 4.3 的備案方案）。
 // 訓練語料：公有領域旋律（自行以音級＋時值編碼）。
-// 輸出 public/score/phrases.json：{ D: [...100 段], A: [...100 段], G: [...100 段] }，每段 1 小節（4 拍）。
-// 三首曲子都是 D 大調，所以只需要 I／V／IV 三個和弦。G 排在最後生成：亂數序列在 D、A 之後才用到，原有的 D、A 樂句不變。
+// 輸出 public/score/phrases.json：每個和弦 100 段四拍母句，短拍號由排程器裁至小節末。
+// 先生成原有 D／A／G，再映射新和弦，保留舊曲的亂數序列。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HARMONY } from './library-arrangements.mjs';
 
 const out = path.join(path.dirname(fileURLToPath(import.meta.url)), '../public/score/phrases.json');
 
@@ -110,5 +111,16 @@ for (const chord of ['D', 'A', 'G']) {
   }
   if (lib[chord].length < 100) throw new Error(`和弦 ${chord} 只生成 ${lib[chord].length} 段`);
 }
+// 保留舊三和弦及亂數順序；新增和聲沿用 Markov 節奏，音高吸附到該和弦。
+const pitchClass = (name) => {
+  const match = /^([A-G])([#b]?)/.exec(name);
+  return ({ C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[match[1]] + (match[2] === '#' ? 1 : match[2] === 'b' ? -1 : 0) + 12) % 12;
+};
+for (const [chord, tones] of Object.entries(HARMONY)) {
+  if (lib[chord]) continue;
+  const pcs = tones.map(pitchClass);
+  const allowed = Array.from({ length: 23 }, (_, i) => i + 64).filter((m) => pcs.includes(m % 12));
+  lib[chord] = lib.D.map((phrase) => phrase.map((n) => ({ ...n, m: allowed.reduce((a, b) => Math.abs(b - n.m) < Math.abs(a - n.m) ? b : a) })));
+}
 fs.writeFileSync(out, JSON.stringify(lib));
-console.log(`phrases.json：D ${lib.D.length} 段、A ${lib.A.length} 段、G ${lib.G.length} 段`);
+console.log(`phrases.json：${Object.keys(lib).join(' / ')}，每個和弦 100 段（4 拍母句）`);

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><title>曲庫音訊檢查</title>
+<body><h1>曲庫音訊檢查</h1><p>開發驗證用：逐曲逐樂手離線算繪，檢查解碼、實際發聲與峰值。請另於選單試聽評估音樂表現。</p>
+<pre id="out" aria-live="polite">準備音色…</pre>
+<script type="module">
+import * as Tone from 'tone';
+import { Midi } from '@tonejs/midi';
+import { SONGS } from '../src/core/songs.js';
+import { PLAYERS } from '../src/config.js';
+import { Scheduler } from '../src/audio/scheduler.js';
+import { mulberry32 } from '../src/core/rng.js';
+const out = document.getElementById('out');
+try {
+  const manifest = await fetch('/samples/manifest.json').then((r) => r.json());
+  const buffers = {};
+  for (const [sound, map] of Object.entries(manifest)) {
+    buffers[sound] = {};
+    await Promise.all(Object.entries(map).map(async ([note, url]) => {
+      buffers[sound][note] = await new Tone.ToneAudioBuffer().load('/samples/' + url);
+    }));
+  }
+  const results = [];
+  for (const song of SONGS) {
+    out.textContent = `檢查 ${song.title}…\n` + JSON.stringify(results, null, 2);
+    const [meta, data] = await Promise.all([
+      fetch(`/score/${song.id}.meta.json`).then((r) => r.json()),
+      fetch(`/score/${song.id}.mid`).then((r) => r.arrayBuffer()),
+    ]);
+    const midi = new Midi(data);
+    const score = Object.fromEntries(midi.tracks.map((tr) => [tr.name, tr.notes.map((n) => ({ b: n.ticks / midi.header.ppq, d: n.durationTicks / midi.header.ppq, m: n.midi, v: n.velocity }))]));
+    for (const def of PLAYERS) {
+      const scheduler = new Scheduler({ score, meta, phrases: null, rng: mulberry32(1) });
+      scheduler.restart(0);
+      const p = { ...def, tempoDev: 0, o: 0, rebelling: false, improvising: false };
+      const notes = [];
+      for (let frame = 0; frame <= 4 * 60; frame++) notes.push(...scheduler.update(frame / 60, song.bpm, [p]));
+      const audio = await Tone.Offline(() => {
+        const gain = new Tone.Gain(0.45).toDestination();
+        const sampler = new Tone.Sampler({ urls: buffers[def.sound], attack: 0.01, release: 0.3 }).connect(gain);
+        for (const n of notes) sampler.triggerAttackRelease(Tone.Frequency(n.midi, 'midi').toFrequency(), n.dur, n.when, n.vel);
+      }, 5, 1, 22050);
+      let peak = 0, energy = 0, finite = true;
+      for (const sample of audio.getChannelData(0)) {
+        finite &&= Number.isFinite(sample);
+        peak = Math.max(peak, Math.abs(sample));
+        energy += sample * sample;
+      }
+      results.push({ song: song.id, player: def.id, notes: notes.length, peak: +peak.toFixed(4), pass: finite && energy > 1e-8 && peak < 0.999 });
+    }
+  }
+  out.textContent = `${results.every((r) => r.pass) ? 'PASS' : 'FAIL'}：${results.filter((r) => r.pass).length}/${results.length} 曲目 × 樂手組合\n` + JSON.stringify(results, null, 2);
+} catch (error) { out.textContent = 'FAIL：' + error.stack; }
+</script></body></html>

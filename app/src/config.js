@@ -29,7 +29,7 @@ export const lineupDefs = (ids) => normLineup(ids).map((id, zone) => ({ ...byId.
 /** 叛亂時的提示：手移到哪邊＋要做什麼 */
 export const hintFor = (p) => `手移到${SIDES[p.zone]}，${LINES[p.id].hint}`;
 
-export const BUILD = '1.6.0'; // 顯示在選單與待機畫面
+export const BUILD = '1.7.0'; // 顯示在選單與待機畫面
 
 export const CFG = {
   scoreBpm: 108, // 樂譜目標速度（預設曲《歡樂頌》；其他曲子由 Session 依 songs.js 覆寫在 session.cfg）

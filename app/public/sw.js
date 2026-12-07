@@ -1,5 +1,5 @@
 // 離線快取：第一次載入後，所有同源資源（程式、WASM、模型、取樣、樂譜）都進快取，之後斷網可玩。
-const CACHE = 'unruly-orchestra-v7';
+const CACHE = 'unruly-orchestra-v8';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
   e.waitUntil(

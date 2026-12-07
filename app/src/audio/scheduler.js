@@ -92,7 +92,10 @@ export class Scheduler {
       let notes;
       if (p.improvising && this.phrases) {
         const lib = this.phrases[chords[local]] || this.phrases.D;
-        notes = lib[Math.floor(this.rng() * lib.length)].map((n) => ({ ...n, v: 0.8 }));
+        // 樂句庫為四拍母句；二／三拍曲只取該小節範圍，避免尾音溢入下一小節。
+        notes = lib[Math.floor(this.rng() * lib.length)]
+          .filter((n) => n.b < beatsPerBar)
+          .map((n) => ({ ...n, d: Math.min(n.d, beatsPerBar - n.b), v: 0.8 }));
       } else {
         const b0 = local * beatsPerBar;
         notes = this.score[p.part || p.id].filter((n) => n.b >= b0 - 1e-6 && n.b < b0 + beatsPerBar - 1e-6).map((n) => ({ ...n, b: n.b - b0 }));

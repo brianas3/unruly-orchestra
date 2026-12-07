@@ -255,8 +255,14 @@
               <p class="eyebrow" lang="en">Programme</p>
               <h2 id="songsH">選擇曲目</h2>
             </div>
-            <p class="sheet-aside">今晚想讓他們演哪一首？</p>
+            <p class="sheet-aside">12 首曲目・自編主題選段</p>
           </header>
+          <div id="songGroups" class="song-groups" role="group" aria-label="曲目分組">
+            <button class="btn btn-quiet dwell" type="button" data-song-level="1" aria-pressed="false">入門 <span>4 首</span></button>
+            <button class="btn btn-quiet dwell" type="button" data-song-level="2" aria-pressed="false">中等 <span>4 首</span></button>
+            <button class="btn btn-quiet dwell" type="button" data-song-level="3" aria-pressed="false">進階 <span>4 首</span></button>
+          </div>
+          <p id="songGroupHint" class="song-group-hint" aria-live="polite"></p>
           <div class="sheet-body">
             <div id="songList" class="song-grid" role="radiogroup" aria-labelledby="songsH"></div>
           </div>

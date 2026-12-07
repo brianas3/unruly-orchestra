@@ -1,0 +1,32 @@
+{
+  "title": "泰綺思冥想曲（主題選段・本專案簡編）",
+  "key": "D",
+  "bpm": 76,
+  "beatsPerBar": 4,
+  "bars": 12,
+  "chords": [
+    "D",
+    "D",
+    "D",
+    "G",
+    "A",
+    "Bm",
+    "A",
+    "Dm",
+    "D",
+    "G",
+    "A",
+    "D"
+  ],
+  "tutorialChord": {
+    "violin": [
+      "F#5"
+    ],
+    "trumpet": [
+      "A4"
+    ],
+    "cello": [
+      "D3"
+    ]
+  }
+}

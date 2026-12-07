@@ -1,0 +1,36 @@
+{
+  "title": "G 大調小步舞曲（主題選段・本專案簡編）",
+  "key": "D",
+  "bpm": 112,
+  "beatsPerBar": 3,
+  "bars": 16,
+  "chords": [
+    "D",
+    "D",
+    "G",
+    "D",
+    "A",
+    "D",
+    "A",
+    "A",
+    "D",
+    "D",
+    "G",
+    "D",
+    "A",
+    "D",
+    "A",
+    "D"
+  ],
+  "tutorialChord": {
+    "violin": [
+      "F#5"
+    ],
+    "trumpet": [
+      "A4"
+    ],
+    "cello": [
+      "D3"
+    ]
+  }
+}

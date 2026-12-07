@@ -1,0 +1,36 @@
+{
+  "title": "四季・春（主題選段・本專案簡編）",
+  "key": "D",
+  "bpm": 116,
+  "beatsPerBar": 4,
+  "bars": 16,
+  "chords": [
+    "D",
+    "D",
+    "D",
+    "A",
+    "D",
+    "D",
+    "A",
+    "D",
+    "D",
+    "A",
+    "D",
+    "D",
+    "A",
+    "D",
+    "A",
+    "D"
+  ],
+  "tutorialChord": {
+    "violin": [
+      "F#5"
+    ],
+    "trumpet": [
+      "A4"
+    ],
+    "cello": [
+      "D3"
+    ]
+  }
+}

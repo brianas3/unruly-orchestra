@@ -1,0 +1,36 @@
+{
+  "title": "D 大調卡農（主題選段・本專案簡編）",
+  "key": "D",
+  "bpm": 80,
+  "beatsPerBar": 4,
+  "bars": 16,
+  "chords": [
+    "D",
+    "A",
+    "Bm",
+    "F#m",
+    "G",
+    "D",
+    "G",
+    "A",
+    "D",
+    "A",
+    "Bm",
+    "F#m",
+    "G",
+    "D",
+    "G",
+    "A"
+  ],
+  "tutorialChord": {
+    "violin": [
+      "F#5"
+    ],
+    "trumpet": [
+      "A4"
+    ],
+    "cello": [
+      "D3"
+    ]
+  }
+}

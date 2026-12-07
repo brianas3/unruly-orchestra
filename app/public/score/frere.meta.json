@@ -1,0 +1,36 @@
+{
+  "title": "兩隻老虎（主題選段・本專案簡編）",
+  "key": "D",
+  "bpm": 96,
+  "beatsPerBar": 4,
+  "bars": 16,
+  "chords": [
+    "D",
+    "D",
+    "D",
+    "D",
+    "G",
+    "D",
+    "A",
+    "D",
+    "D",
+    "D",
+    "D",
+    "D",
+    "G",
+    "D",
+    "A",
+    "D"
+  ],
+  "tutorialChord": {
+    "violin": [
+      "F#5"
+    ],
+    "trumpet": [
+      "A4"
+    ],
+    "cello": [
+      "D3"
+    ]
+  }
+}
