@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import pkg from '@tonejs/midi';
 import { Scheduler } from '../src/audio/scheduler.js';
 import { Session, buildScript } from '../src/core/session.js';
-import { SONGS, DEFAULT_SONG, songById } from '../src/core/songs.js';
+import { SONGS, SONG_GROUPS, DEFAULT_SONG, songById } from '../src/core/songs.js';
 import { Leaderboard, BOARD_KEY, songOf } from '../src/core/leaderboard.js';
 import { mulberry32 } from '../src/core/rng.js';
-import { CFG } from '../src/config.js';
+import { CFG, PLAYERS } from '../src/config.js';
 const { Midi } = pkg;
 
 const phrases = JSON.parse(fs.readFileSync(new URL('../public/score/phrases.json', import.meta.url)));
@@ -26,9 +26,10 @@ const mem = () => {
 };
 
 describe('曲目', () => {
-  it('清單：三首、id 不重複、預設曲是歡樂頌、找不到退回預設', () => {
-    expect(SONGS.length).toBe(3);
-    expect(new Set(SONGS.map((s) => s.id)).size).toBe(3);
+  it('清單：十二首、每組四首、id 不重複、預設與舊資料相容', () => {
+    expect(SONGS.length).toBe(12);
+    expect(new Set(SONGS.map((s) => s.id)).size).toBe(12);
+    expect(SONG_GROUPS.map((g) => [g.label, SONGS.filter((s) => s.level === g.level).length])).toEqual([['入門', 4], ['中等', 4], ['進階', 4]]);
     expect(DEFAULT_SONG).toBe('ode');
     expect(songById('ode').bpm).toBe(CFG.scoreBpm);
     expect(songById('nope').id).toBe('ode');
@@ -37,7 +38,8 @@ describe('曲目', () => {
       expect([1, 2, 3]).toContain(s.level);
       for (const k of ['title', 'titleEn', 'composer', 'blurb']) expect(s[k].length).toBeGreaterThan(0);
     }
-    expect(new Set(SONGS.map((s) => s.bpm)).size).toBe(3); // 速度各不相同，選曲才有差別
+    expect(new Set(SONGS.map((s) => s.bpm)).size).toBeGreaterThanOrEqual(9);
+    expect(SONGS.some((s) => /Paradiso|天堂/i.test(s.title + s.titleEn))).toBe(false);
   });
 
   for (const sg of SONGS) {
@@ -46,6 +48,7 @@ describe('曲目', () => {
       expect(Object.keys(score).sort()).toEqual(['cello', 'trumpet', 'violin']);
       expect([meta.bpm, meta.bars, meta.beatsPerBar]).toEqual([sg.bpm, sg.bars, sg.beatsPerBar]);
       expect(Math.round(midi.header.tempos[0].bpm)).toBe(sg.bpm);
+      expect(midi.header.timeSignatures[0].timeSignature).toEqual([sg.beatsPerBar, 4]);
       const total = meta.bars * meta.beatsPerBar;
       for (const id of ['violin', 'trumpet', 'cello']) {
         const notes = score[id];
@@ -54,9 +57,15 @@ describe('曲目', () => {
         expect(end).toBeCloseTo(total, 1);
         // 每一小節都有音，而且音不會跨小節線
         for (let bar = 0; bar < meta.bars; bar++) {
-          const inBar = notes.filter((n) => n.b >= bar * 4 - 1e-6 && n.b < bar * 4 + 4 - 1e-6);
+          const b0 = bar * meta.beatsPerBar;
+          const inBar = notes.filter((n) => n.b >= b0 - 1e-6 && n.b < b0 + meta.beatsPerBar - 1e-6);
           expect(inBar.length).toBeGreaterThan(0);
-          expect(inBar.reduce((a, n) => a + n.d / 0.92, 0)).toBeCloseTo(4, 1);
+          // 允許弱起與休止；每個音都必須落在自己的小節內。
+          expect(inBar.reduce((a, n) => a + n.d / 0.92, 0)).toBeLessThanOrEqual(meta.beatsPerBar + 0.02);
+          for (const n of inBar) {
+            expect(n.d).toBeGreaterThan(0);
+            expect(n.b + n.d / 0.92).toBeLessThanOrEqual(b0 + meta.beatsPerBar + 0.01);
+          }
         }
       }
       expect(meta.chords.length).toBe(meta.bars);
@@ -82,6 +91,17 @@ describe('曲目', () => {
       for (const n of ph) if (n.b === 0 || n.b === 2) expect([7, 11, 2]).toContain(n.m % 12); // G B D
     }
   });
+
+  it('新增曲目的主題音高與移調一致', () => {
+    const head = (id, n) => load(id).score.violin.slice(0, n).map((x) => x.m);
+    expect(head('canon', 8)).toEqual([78, 76, 74, 73, 71, 69, 71, 73]);
+    expect(head('minuet', 6)).toEqual([81, 74, 76, 78, 79, 81]);
+    expect(head('turkish', 4)).toEqual([71, 69, 68, 69]);
+    expect(head('minute', 6)).toEqual([69, 68, 69, 73, 71, 68]);
+    expect(head('thais', 7)).toEqual([78, 74, 69, 74, 83, 85, 86]);
+    expect(head('elise', 7)).toEqual([76, 75, 76, 75, 76, 71, 74]);
+    expect(head('spring', 5)).toEqual([74, 78, 78, 78, 76]);
+  });
 });
 
 describe('Scheduler × 各曲目', () => {
@@ -91,6 +111,39 @@ describe('Scheduler × 各曲目', () => {
     return out;
   };
 
+  it('二／三／四拍的即興母句都不會超出小節；所有和弦均有有效音符', () => {
+    for (const sg of SONGS) {
+      const { meta, score } = load(sg.id);
+      const s = new Scheduler({ score, meta, phrases, rng: mulberry32(5) });
+      const p = player('trumpet', { improvising: true });
+      for (let bar = 0; bar < meta.bars * 3; bar++) {
+        const notes = s._bar(p, s.voices.trumpet, bar);
+        expect(notes.length).toBeGreaterThan(0);
+        for (const n of notes) {
+          expect(n.b).toBeGreaterThanOrEqual(0);
+          expect(n.b).toBeLessThan(meta.beatsPerBar);
+          expect(n.b + n.d).toBeLessThanOrEqual(meta.beatsPerBar);
+          expect(n.d).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it('十二首皆支援五種樂手，薩克斯風與鋼琴依正確聲部移調', () => {
+    for (const sg of SONGS) {
+      const { meta, score } = load(sg.id);
+      for (const def of PLAYERS) {
+        const s = new Scheduler({ score, meta, phrases, rng: mulberry32(9) });
+        s.restart(0);
+        const out = run(s, [player(def.id, { part: def.part, transpose: def.transpose })], { seconds: 8, bpm: meta.bpm });
+        const expected = score[def.part].slice(0, out.length).map((n) => n.m + (def.transpose || 0));
+        expect(out.length).toBeGreaterThan(0);
+        expect(out.map((n) => n.midi)).toEqual(expected);
+        expect(out.every((n) => n.midi >= 21 && n.midi <= 108 && Number.isFinite(n.when) && n.dur > 0)).toBe(true);
+      }
+    }
+  });
+
   for (const sg of SONGS) {
     it(`${sg.id}：照該曲速度播一輪，三聲部每個音剛好排一次、時間正確`, () => {
       const { meta, score } = load(sg.id);
@@ -98,7 +151,8 @@ describe('Scheduler × 各曲目', () => {
       s.restart(0);
       const beats = meta.bars * meta.beatsPerBar;
       const spb = 60 / meta.bpm;
-      const out = run(s, trio(), { seconds: beats * spb - 0.1, bpm: meta.bpm });
+      // 排程器有前瞻與每幀的相位修正；停在循環點前，避免預先排入下一輪首音。
+      const out = run(s, trio(), { seconds: beats * spb - CFG.lookAhead - 0.05, bpm: meta.bpm });
       for (const id of ['violin', 'trumpet', 'cello']) {
         const got = out.filter((n) => n.id === id);
         expect(got.map((n) => n.midi)).toEqual(score[id].map((n) => n.m));
@@ -122,7 +176,7 @@ describe('Scheduler × 各曲目', () => {
       const s = new Scheduler({ score, meta, phrases, rng: mulberry32(3) });
       s.restart(0);
       const out = run(s, [player('trumpet', { rebelling: true, improvising: true })], { seconds: 20, bpm: meta.bpm });
-      expect(out.length).toBeGreaterThan(score.trumpet.length * (20 / ((meta.bars * 4 * 60) / meta.bpm)) * 1.3);
+      expect(out.length).toBeGreaterThan(score.trumpet.length * (20 / ((meta.bars * meta.beatsPerBar * 60) / meta.bpm)) * 1.3);
       expect(out.every((n) => Number.isFinite(n.midi) && n.midi >= 64 && n.midi <= 86)).toBe(true);
     }
   });

@@ -1,10 +1,10 @@
 // Lobby screens: menu / songs / lineup / board / settings / howto.
 // Owns DOM wiring for #lobby; game loop stays in main.js.
-import { SONGS, DEFAULT_SONG, songById } from '../core/songs.js';
+import { SONGS, SONG_GROUPS, DEFAULT_SONG, songById } from '../core/songs.js';
 import { BUILD, PLAYERS, SIDES, LINES, normLineup, playerDef } from '../config.js';
 
 const SETTINGS_KEY = 'uo_settings_v1';
-const LEVEL_LABEL = { 1: '簡單', 2: '標準', 3: '困難' };
+const songLevelLabel = (level) => SONG_GROUPS.find((g) => g.level === level)?.label || '';
 // 選樂手卡片上的說明：毛病＋怎麼管（管法的文字與叛亂時的提示泡泡共用 LINES.hint）
 const QUIRK_TAG = { rush: '老是搶拍', solo: '愛即興', drag: '越拉越慢', sour: '音癡', stop: '彈到一半停下來' };
 const howTo = (p) => (p.quirk === 'solo' ? '穩穩揮拍管住他——或乾脆放手讓他 Solo' : p.quirk === 'sour' ? `手${LINES[p.id].hint}` : LINES[p.id].hint);
@@ -57,6 +57,7 @@ export function createLobby(api) {
     lbSong: songById(api.opts.song || DEFAULT_SONG).id,
     lbScope: 'today', // 'today' 今日榜｜'all' 跨日歷史榜
     previewId: null,
+    songLevel: songById(api.opts.song || DEFAULT_SONG).level,
     settings: {
       master: 80,
       music: 80,
@@ -91,7 +92,10 @@ export function createLobby(api) {
       el.classList.toggle('active', el.dataset.screen === name || (name === 'title' && el.id === 'boot'));
     }
     if (name !== 'songs') stopPreview();
-    if (name === 'songs') renderSongs();
+    if (name === 'songs') {
+      state.songLevel = songById(state.song).level;
+      renderSongs();
+    }
     if (name === 'lineup') {
       state.draft = [...state.lineup];
       renderLineup();
@@ -101,7 +105,7 @@ export function createLobby(api) {
     if (name === 'menu') refreshMenuMeta();
   };
 
-  const songMetaLine = (sg) => `${sg.bpm} BPM · ${LEVEL_LABEL[sg.level] || ''} · ${sg.composer}`;
+  const songMetaLine = (sg) => `${sg.bpm} BPM · ${songLevelLabel(sg.level)} · ${sg.composer}`;
 
   const refreshMenuMeta = () => {
     const sg = songById(state.song);
@@ -133,7 +137,15 @@ export function createLobby(api) {
     const list = $('songList');
     const tpl = $('tplSong');
     list.replaceChildren();
+    for (const button of $('songGroups').querySelectorAll('[data-song-level]')) {
+      const active = Number(button.dataset.songLevel) === state.songLevel;
+      button.classList.toggle('selected', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    const group = SONG_GROUPS.find((g) => g.level === state.songLevel);
+    $('songGroupHint').textContent = `${group.description} · 4 首；分組依本遊戲編曲，遊戲難度可另行設定`;
     SONGS.forEach((sg, i) => {
+      if (sg.level !== state.songLevel) return;
       const node = tpl.content.firstElementChild.cloneNode(true);
       node.dataset.song = sg.id;
       node.classList.toggle('selected', sg.id === state.song);
@@ -145,13 +157,15 @@ export function createLobby(api) {
         titleEn: sg.titleEn,
         composer: sg.composer,
         bpm: String(sg.bpm),
-        length: `${sg.bars} 小節 · 約 ${secs} 秒`,
-        difficultyLabel: LEVEL_LABEL[sg.level],
+        length: `${sg.beatsPerBar}/4 · ${secs} 秒／輪`,
+        difficultyLabel: songLevelLabel(sg.level),
         blurb: sg.blurb,
         best: best ? best.score.toLocaleString() : '—',
         pickLabel: `選擇 ${sg.title}`,
       });
       node.querySelector('.pips').dataset.level = String(sg.level);
+      node.querySelector('.song-title').title = sg.title;
+      node.querySelector('.song-en').title = sg.titleEn;
       node.querySelector('.song-pick').setAttribute('aria-checked', sg.id === state.song ? 'true' : 'false');
       list.append(node);
     });
@@ -332,6 +346,15 @@ export function createLobby(api) {
       });
 
       // Song pick / preview / confirm (menuStart uses data-action="start" above)
+      $('songGroups')?.addEventListener('click', (e) => {
+        const button = e.target.closest?.('[data-song-level]');
+        if (!button) return;
+        stopPreview();
+        state.songLevel = Number(button.dataset.songLevel);
+        api.audio.ui('move');
+        renderSongs();
+        $('songList').closest('.sheet-body').scrollTop = 0;
+      });
       $('songList')?.addEventListener('click', async (e) => {
         const card = e.target.closest?.('.song-card');
         if (!card) return;
@@ -352,6 +375,7 @@ export function createLobby(api) {
           }
           return;
         }
+        stopPreview();
         lobby.setSong(id);
         api.audio.ui('move');
         renderSongs();

@@ -1,0 +1,38 @@
+{
+  "title": "土耳其進行曲（主題選段・本專案簡編）",
+  "key": "Am",
+  "bpm": 120,
+  "beatsPerBar": 2,
+  "bars": 18,
+  "chords": [
+    "Am",
+    "Am",
+    "Am",
+    "Am",
+    "Am",
+    "Em",
+    "Em",
+    "B",
+    "Em",
+    "Am",
+    "Am",
+    "Am",
+    "Am",
+    "Am",
+    "Em",
+    "Em",
+    "B",
+    "Em"
+  ],
+  "tutorialChord": {
+    "violin": [
+      "E5"
+    ],
+    "trumpet": [
+      "C5"
+    ],
+    "cello": [
+      "A2"
+    ]
+  }
+}

@@ -514,6 +514,18 @@ body:not([data-input='mouse']) .in-mouse {
   font-size: 1.25rem;
   font-weight: 700;
 }
+.song-meta [data-f='length'] {
+  font-family: inherit;
+  font-size: 0.88rem;
+}
+/* 桌面每組四首同列；窄畫面仍沿用可捲動的自適應卡片。 */
+@media (min-width: 1100px) {
+  .song-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .song-card { padding-inline: 0.75rem; }
+  .song-title { font-size: 1.25rem; letter-spacing: 0; }
+  .song-meta { grid-template-columns: auto auto; gap: 0.4rem; }
+  .song-meta > div:last-child { display: none; } /* 分組按鈕已標示級別 */
+}
 .song-meta small {
   font-size: 0.78rem;
   color: var(--fg-2);
@@ -715,9 +727,22 @@ body:not([data-input='mouse']) .in-mouse {
   color: var(--accent-fg);
 }
 
-/* 曲目多（≥4）時收緊：簡介只留一行 */
-.song-grid:has(.song-card:nth-child(4)) .song-blurb {
-  -webkit-line-clamp: 1;
+.song-groups {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  margin-top: 0.8rem;
+}
+.song-groups .btn.selected {
+  background: var(--fg);
+  color: var(--paper-hi);
+}
+.song-groups .btn span { font-size: 0.75em; opacity: 0.7; }
+.song-group-hint {
+  margin: 0.5rem 0 0;
+  color: var(--fg-2);
+  font-size: 0.8rem;
 }
 .picked {
   min-width: 0;
@@ -736,6 +761,10 @@ body:not([data-input='mouse']) .in-mouse {
 /* ── 排行榜 ── */
 [data-screen='board'] .tabs {
   margin-top: 0.5rem;
+  flex-wrap: wrap;
+  max-height: 8rem;
+  overflow-y: auto;
+  flex-shrink: 0;
 }
 [data-screen='board'] .sheet-body {
   padding-top: 0.5rem;

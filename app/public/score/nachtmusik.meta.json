@@ -1,0 +1,36 @@
+{
+  "title": "小夜曲（主題選段・本專案簡編）",
+  "key": "D",
+  "bpm": 132,
+  "beatsPerBar": 4,
+  "bars": 16,
+  "chords": [
+    "D",
+    "D",
+    "A",
+    "A",
+    "D",
+    "A",
+    "D",
+    "D",
+    "D",
+    "D",
+    "A",
+    "A",
+    "D",
+    "A",
+    "D",
+    "D"
+  ],
+  "tutorialChord": {
+    "violin": [
+      "F#5"
+    ],
+    "trumpet": [
+      "A4"
+    ],
+    "cello": [
+      "D3"
+    ]
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "title": "給愛麗絲（主題選段・本專案簡編）",
+  "key": "Am",
+  "bpm": 132,
+  "beatsPerBar": 3,
+  "bars": 16,
+  "chords": [
+    "E",
+    "E",
+    "Am",
+    "E",
+    "E",
+    "Am",
+    "E",
+    "Am",
+    "E",
+    "E",
+    "Am",
+    "E",
+    "E",
+    "Am",
+    "E",
+    "Am"
+  ],
+  "tutorialChord": {
+    "violin": [
+      "E5"
+    ],
+    "trumpet": [
+      "C5"
+    ],
+    "cello": [
+      "A2"
+    ]
+  }
+}

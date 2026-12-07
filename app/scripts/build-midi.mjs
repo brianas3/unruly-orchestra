@@ -1,17 +1,19 @@
 // 三聲部自編曲 → public/score/<id>.mid ＋ <id>.meta.json（曲目清單與 src/core/songs.js 對應）
-// 曲子皆為公有領域；編曲為本專案自製。之後若改用 MuseScore 編曲，
+// 原曲為公有領域；參考版本及《春》的 CC BY-SA 標示見 public/score/SOURCES.md。
+// 之後若改用 MuseScore 編曲，
 // 只要輸出同樣三個音軌名稱（violin / trumpet / cello）的 MIDI 覆蓋 <id>.mid 即可。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pkg from '@tonejs/midi';
+import { LIBRARY_ARRANGEMENTS } from './library-arrangements.mjs';
 const { Midi } = pkg;
 
 const out = path.join(path.dirname(fileURLToPath(import.meta.url)), '../public/score');
 fs.mkdirSync(out, { recursive: true });
 
 const join = (...bars) => bars.join(' | ');
-// 全部 D 大調、每小節 4 拍：和弦只用 D／A／G，小號即興樂句庫（gen-phrases.mjs）才對得上。
+// 以下保留原三首 D 大調、4/4 編曲；新增曲目由 library-arrangements.mjs 提供。
 // 記法：'音名:拍數'，r = 休止，| = 小節線
 const D_CHORD = { violin: ['F#5'], trumpet: ['A4'], cello: ['D3'] };
 const SONGS = [];
@@ -94,11 +96,11 @@ const SONGS = [];
   });
 }
 
-const BPB = 4;
 function build(song) {
+  const BPB = song.beatsPerBar || 4;
   const midi = new Midi();
   midi.header.setTempo(song.bpm);
-  midi.header.timeSignatures.push({ ticks: 0, timeSignature: [4, 4] });
+  midi.header.timeSignatures.push({ ticks: 0, timeSignature: [BPB, 4] });
   const secPerBeat = 60 / song.bpm;
 
   function addTrack(name, src, velocity) {
@@ -130,4 +132,4 @@ function build(song) {
   console.log(`${song.id}.mid：${lens[0]} 拍（${lens[0] / BPB} 小節），${song.bpm} BPM`);
 }
 
-SONGS.forEach(build);
+[...SONGS, ...LIBRARY_ARRANGEMENTS].forEach(build);
